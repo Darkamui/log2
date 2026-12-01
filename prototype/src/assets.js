@@ -23,20 +23,34 @@ async function bin(url) {
   return r.arrayBuffer();
 }
 
-async function loadSprite(name) {
+async function loadSprite(name, hd) {
   const meta = await json(`${ASSET_ROOT}sprites/${name}.json`);
-  const images = {};
+  const images = {}, hdImages = {};
   const files = new Set(Object.values(meta.groups).flat().map(f => f.file));
-  await Promise.all([...files].map(async f => { images[f] = await loadImage(`${ASSET_ROOT}sprites/${name}/${f}`); }));
+  await Promise.all([...files].map(async f => {
+    images[f] = await loadImage(`${ASSET_ROOT}sprites/${name}/${f}`);
+    if (hd) hdImages[f] = await loadImage(`${ASSET_ROOT}hd/sprites/${name}/${f}`);
+  }));
   return {
     meta, images,
     // Frame descriptor for (group, facing, frame index); falls back to facing down.
+    // hdImg is the 4x MMPX upscale (same descriptor, world size unchanged) when built.
     frame(group, facing, index) {
       const list = meta.groups[`${group}:${facing}`] || meta.groups[`${group}:0`] || meta.groups['0:0'];
       const d = list[index % list.length];
-      return { ...d, img: images[d.file] };
+      return { ...d, img: images[d.file], hdImg: hdImages[d.file] };
     },
   };
+}
+
+// Optional 4x textures from tools/build_hd_assets.py; the prototype still runs without them.
+async function loadHd(phaseCount) {
+  let meta;
+  try { meta = await json(`${ASSET_ROOT}hd/hd.json`); } catch { return null; }
+  const range = [...Array(phaseCount).keys()];
+  const [ground, canopy] = await Promise.all(['ground', 'canopy'].map(k =>
+    Promise.all(range.map(ph => loadImage(`${ASSET_ROOT}hd/${k}_p${ph}.png`)))));
+  return { meta, ground, canopy };
 }
 
 export async function loadAll() {
@@ -49,8 +63,11 @@ export async function loadAll() {
   ]);
   const layers = await Promise.all([0, 1, 2, 3].map(i => loadImage(`${ASSET_ROOT}map/layer${i}.png`)));
   const phases = await Promise.all(anim.phases.map(f => loadImage(`${ASSET_ROOT}map/${f}`)));
-  const [gohan, wolf] = await Promise.all([loadSprite('gohan'), loadSprite('wolf')]);
-  return { truth, map, anim, walk, shots, layers, phases, sprites: { gohan, wolf } };
+  const hd = await loadHd(anim.phases.length);
+  // Per-cell tile classes and ROM object ids (tools/classify_tiles.py); optional.
+  const cells = await json('./data/cells_z2a6.json').catch(() => null);
+  const [gohan, wolf] = await Promise.all([loadSprite('gohan', !!hd), loadSprite('wolf', !!hd)]);
+  return { truth, map, anim, walk, shots, layers, phases, hd, cells, sprites: { gohan, wolf } };
 }
 
 // Layer image with one animated-tile phase painted in (tilemap placements, flips honored).

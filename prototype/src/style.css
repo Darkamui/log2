@@ -55,6 +55,7 @@ nav button.on { color: var(--bg); background: var(--accent); border-color: var(-
   border-radius: 4px; box-shadow: 0 10px 40px #000a, 0 0 0 1px var(--line);
 }
 .gba canvas { image-rendering: pixelated; }
+#remaster-wrap canvas { aspect-ratio: 16 / 9; width: min(100cqw, 177.78cqh); }  /* QoL widescreen */
 
 #status {
   position: absolute; inset: 0; margin: auto; height: fit-content; text-align: center; color: var(--dim);

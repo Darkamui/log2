@@ -1,0 +1,4 @@
+# Locked Python dependencies for tools/ (install: pip install --require-hashes -r tools/requirements.lock).
+# numpy: tools/upscale_mmpx.py, tools/build_hd_assets.py, tools/classify_tiles.py.
+# Hash is the wheel used on the owner machine (Windows, CPython 3.14, x86-64); other platforms need their wheel's hash added.
+numpy==2.5.1     --hash=sha256:24d0eb82c0541d3415a33425db64ae439dffccd7b4dbcb30e7c35120205c506a

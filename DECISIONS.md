@@ -51,3 +51,12 @@ Evidence index: `docs/PHASE_1B_REPORT.md`, `docs/GATE_1B_REPRODUCIBILITY.md`. No
 | D026 | Observed | Camera = BG0 scroll. Layer PNGs are in world coordinates. Draw order is BG3, BG2, BG0, OBJ, BG1. Animated slots 893–895 have 2 phases of 20 frames. Palette expansion is `(v<<3)\|(v>>2)`. The layered rebuild gives 0/38,400 mismatches. |
 | D027 | Executed | Verification uses playwright-core 1.56.1 (exact devDependency) with the installed Edge (`channel msedge`). Chrome is absent and no browser was installed. 10/10 checks pass, including a pixel diff of the browser renderer against mGBA. |
 | D028 | Proposed, approval required | The HD-2D remaster view (tilted camera, lit ground, canopy shadows, post-processing) is a proposal for D007, not an approved direction. Combat numbers, ki graphic and hit timing are placeholders. Next: owner review of `docs/PROTOTYPE_REPORT.md`. |
+
+## Faithful-remake direction, 2026-12-01
+
+| ID | Status | Decision / evidence |
+|---|---|---|
+| D029 | Owner decision | Target is a faithful remake of the current assets, in the way Ocarina of Time 3D relates to the N64 original: same layout, designs, colors and gameplay rules, with modern visuals and only small QoL changes. This supersedes an earlier "free modernization" answer given in the same session. |
+| D030 | Owner decision | Free open-weight AI models may run locally on the owner's GPU. They produce one concept image and one master mesh per asset, never animation frames. Nothing is uploaded. Every model's license and VRAM fit are audited before download (`docs/MODEL_AUDIT.md`). |
+| D031 | Owner decision | The v2 slice is built in Godot 4, using the portable build in `.build/tools/godot/` (no system install). The web v1 prototype stays as the ROM-parity reference. |
+| D032 | Plan | Track A (quick wins on v1) runs first, then Track B (v2 remake slice). Owner gates come after the character masters and after the v2 slice. Every remade asset must pass measurable checks against its ROM source (silhouette, palette region, footprint, timing). Plan: `docs/REMAKE_PLAN.md`. |

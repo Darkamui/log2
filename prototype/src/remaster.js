@@ -14,7 +14,12 @@ import { bakeAllLayers } from './assets.js';
 
 const ELEVATION = THREE.MathUtils.degToRad(54);  // camera pitch above the horizon
 const DISTANCE = 330;
-const CANOPY_H = 22;                              // BG1 lift in GBA pixels
+const CANOPY_H = 22;
+const WALL_STEEP = 0.9;
+const AO_GAIN = 0.9, AO_MAX = 0.42;               // relief contact darkening
+const SHAFTS = 7;                                 // light shafts below canopy gaps                           // relief walls: 1 = vertical from the default camera                              // BG1 lift in GBA pixels
+const VIEW_W = 284, VIEW_H = 160;                 // 16:9 view with the GBA's 160 px height (QoL widescreen)
+const LOOK_AHEAD = [[0, 14], [0, -14], [-20, 0], [20, 0]]; // by facing: down, up, left, right
 
 const GradeShader = {
   uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
@@ -37,6 +42,17 @@ function canvasTexture(c, nearest = true) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   if (nearest) { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; }
+  return t;
+}
+
+// 4x MMPX texture: already pixel-art-smoothed, so sample it linearly with mipmaps/anisotropy.
+function hdTexture(img, anisotropy) {
+  const t = new THREE.Texture(img);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.anisotropy = anisotropy;
+  t.needsUpdate = true;
   return t;
 }
 
@@ -143,9 +159,11 @@ export class RemasterRenderer {
     scene.background = fogColor;
     scene.fog = new THREE.Fog(fogColor, 380, 720);
 
-    this.camera = new THREE.PerspectiveCamera(30, 1.5, 20, 2000);
+    this.camera = new THREE.PerspectiveCamera(30, 16 / 9, 20, 2000);
     this.target = new THREE.Vector3();
     this.smooth = null;
+    this.look = new THREE.Vector3();
+    this.hd = !!A.hd;
 
     // Lights: warm low sun from the north-west, sky/ground bounce.
     scene.add(new THREE.HemisphereLight('#cfe3ff', '#3d4a24', 1.15));
@@ -205,13 +223,21 @@ export class RemasterRenderer {
     });
     const normal = normalMapFrom(this.groundTex[0]);
     this.groundTex = this.groundTex.map(c => canvasTexture(c));
+    const aniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.sets = {
+      pixel: { ground: this.groundTex, canopy: A.phases.map((_, ph) => canvasTexture(crop(baked[1][ph], W, H))) },
+      hd: A.hd && { ground: A.hd.ground.map(i => hdTexture(i, aniso)), canopy: A.hd.canopy.map(i => hdTexture(i, aniso)) },
+    };
     const groundMat = this.groundMat = new THREE.MeshStandardMaterial({
-      map: this.groundTex[0], normalMap: normal, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.92, metalness: 0,
+      map: this.groundTex[0], vertexColors: true, normalMap: normal, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.92, metalness: 0,
     });
-    const groundGeo = new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2);
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.position.set(W / 2, 0, H / 2);
+    this.reliefGeo = this.reliefGeometry(W, H);
+    this.flatGeo = new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2).translate(W / 2, 0, H / 2);
+    this.flatGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.flatGeo.attributes.position.count * 3).fill(1), 3));
+    this.relief = true;
+    const ground = this.ground = new THREE.Mesh(this.reliefGeo, groundMat);
     ground.receiveShadow = true;
+    ground.castShadow = true;
     this.scene.add(ground);
 
     // Dark skirt beyond the map edge so the perspective view never shows a hard void.
@@ -222,7 +248,7 @@ export class RemasterRenderer {
 
     // Canopy = BG1, lifted and shifted south by h / tan(elevation) so it stays registered
     // with the trunks below when seen from the default camera.
-    this.canopyTex = A.phases.map((_, ph) => canvasTexture(crop(baked[1][ph], W, H)));
+    this.canopyTex = this.sets.pixel.canopy;
     const canopyMat = this.canopyMat = new THREE.MeshStandardMaterial({
       map: this.canopyTex[0], alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, metalness: 0,
     });
@@ -231,7 +257,175 @@ export class RemasterRenderer {
     canopy.castShadow = true;
     canopy.receiveShadow = true;
     canopy.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: this.canopyTex[0], alphaTest: 0.5 });
+    // BG1 has priority over OBJ and the other BGs on the GBA: draw it last and never let relief hide it.
+    canopyMat.depthTest = false;
+    canopy.renderOrder = 10;
+    // Wind sway (A5): a slow sub-texel UV wobble on the canopy only; the silhouette moves with it.
+    this.windUniforms = { uTime: { value: 0 }, uSway: { value: 1 } };
+    canopyMat.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, this.windUniforms);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform float uTime;
+          uniform float uSway;`)
+        .replace('#include <map_fragment>', `
+          vec2 wuv = vMapUv;
+          float gust = 0.6 + 0.4 * sin(uTime * 0.37 + wuv.x * 6.0);
+          wuv += uSway * gust * vec2(sin(uTime * 1.30 + wuv.y * 61.0 + wuv.x * 23.0),
+                                      0.6 * cos(uTime * 1.07 + wuv.x * 53.0)) * vec2(${(0.7 / W).toFixed(6)}, ${(0.5 / H).toFixed(6)});
+          vec4 sampledDiffuseColor = texture2D( map, wuv );
+          diffuseColor *= sampledDiffuseColor;`);
+    };
     this.scene.add(canopy);
+    this.buildShafts();
+
+  }
+
+  // Diorama relief (A4). Heights come from the ROM cell classes: each vertical run of trunk (BG3) or
+  // cliff_face (BG2) cells rises from 0 at its front edge to a near-vertical wall, and cliff_top cells
+  // above a face keep the wall height. Every vertex at height h is also pushed toward the camera by
+  // h / tan(elevation) (the same rule the canopy uses), so from the default camera direction the image
+  // stays registered with the flat ROM composition; the relief shows up as lighting, shadows,
+  // occlusion and parallax. Actors get the same push (heightAt), so they stay on the surface.
+  buildHeights() {
+    const cells = this.A.cells, W = this.A.map.width, H = this.A.map.height;
+    const cols = Math.ceil(W / 8), rows = Math.ceil(H / 8);
+    const hv = this.heights = new Float32Array((cols + 1) * (rows + 1));
+    this.hCols = cols; this.hRows = rows;
+    this.reliefCells = 0;
+    if (!cells) return;
+    const k = Math.tan(ELEVATION);
+    const ci = name => cells.classes.indexOf(name);
+    const at = (r, c) => r * (cols + 1) + c;
+    const raise = (r, c, h) => { for (const cc of [c, c + 1]) hv[at(r, cc)] = Math.max(hv[at(r, cc)], h); };
+    const kinds = [
+      { grid: cells.class['3'], cls: ci('trunk'), cap: CANOPY_H, top: -1 },
+      { grid: cells.class['2'], cls: ci('cliff_face'), cap: Infinity, top: ci('cliff_top') },
+    ];
+    for (const { grid, cls, cap, top } of kinds) {
+      for (let c = 0; c < cols; c++) {
+        for (let b = 0; b < rows; b++) {
+          if (grid[b][c] !== cls || (b + 1 < rows && grid[b + 1][c] === cls)) continue;  // run bottoms
+          let t = b;
+          while (t > 0 && grid[t - 1][c] === cls) t--;
+          const n = b + 1 - t, wall = Math.min(n * 8 * k * WALL_STEEP, cap);
+          for (let r = t; r <= b + 1; r++) raise(r, c, wall * (b + 1 - r) / n);
+          this.reliefCells += n;
+          for (let r = t - 1; r >= 0 && grid[r][c] === top; r--) { raise(r, c, wall); this.reliefCells++; }
+        }
+      }
+    }
+  }
+
+  // Light shafts (A5): soft additive beams slanting along the sun from the south edge of canopy
+  // objects. Positions come from the ROM canopy cells, picked deterministically.
+  buildShafts() {
+    this.shafts = [];
+    const cells = this.A.cells;
+    if (!cells) return;
+    const can = cells.classes.indexOf('canopy'), g = cells.class['1'];
+    const edges = [];
+    for (let y = 2; y < cells.rows - 1; y++) {
+      for (let x = 1; x < cells.cols - 1; x++) {
+        if (g[y][x] === can && g[y + 1][x] !== can && g[y - 2][x] === can) edges.push([x, y]);
+      }
+    }
+    if (!edges.length) return;
+    const c = document.createElement('canvas');
+    c.width = 32; c.height = 128;
+    const x2 = c.getContext('2d');
+    const gx = x2.createLinearGradient(0, 0, 32, 0);
+    gx.addColorStop(0, 'rgba(255,240,200,0)'); gx.addColorStop(0.5, 'rgba(255,240,200,1)'); gx.addColorStop(1, 'rgba(255,240,200,0)');
+    x2.fillStyle = gx; x2.fillRect(0, 0, 32, 128);
+    x2.globalCompositeOperation = 'destination-in';
+    const gy = x2.createLinearGradient(0, 0, 0, 128);
+    gy.addColorStop(0, 'rgba(0,0,0,0)'); gy.addColorStop(0.25, 'rgba(0,0,0,1)'); gy.addColorStop(1, 'rgba(0,0,0,0)');
+    x2.fillStyle = gy; x2.fillRect(0, 0, 32, 128);
+    const tex = new THREE.CanvasTexture(c);
+    const geo = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0);
+    const sunDir = new THREE.Vector3(170, -300, 150).normalize();   // matches the sun placement in render()
+    for (let i = 0; i < SHAFTS; i++) {
+      const [x, y] = edges[Math.floor((i + 0.5) * edges.length / SHAFTS)];
+      const mat = new THREE.MeshBasicMaterial({ map: tex, color: '#fff1c8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x * 8 + 4, CANOPY_H - 1, (y + 1) * 8 + CANOPY_H / Math.tan(ELEVATION));   // hangs from the canopy's south edge
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), sunDir);
+      m.scale.set(10 + (i % 3) * 4, 46, 1);
+      m.renderOrder = 11;
+      this.scene.add(m);
+      this.shafts.push({ m, phase: i * 1.7 });
+    }
+  }
+
+  // Review switch: flat ROM plane (v1) vs relief.
+  setRelief(on) {
+    this.relief = !!on;
+    this.ground.geometry = this.relief ? this.reliefGeo : this.flatGeo;
+  }
+
+  // Height of the relief at a GBA world point (bilinear over the 8-px vertex grid).
+  heightAt(px, py) {
+    if (!this.heights || !this.relief) return 0;
+    const cols = this.hCols, rows = this.hRows;
+    const fx = Math.min(Math.max(px / 8, 0), cols), fy = Math.min(Math.max(py / 8, 0), rows);
+    const x0 = Math.min(Math.floor(fx), cols - 1), y0 = Math.min(Math.floor(fy), rows - 1);
+    const tx = fx - x0, ty = fy - y0, h = this.heights, at = (r, c) => r * (cols + 1) + c;
+    return (h[at(y0, x0)] * (1 - tx) + h[at(y0, x0 + 1)] * tx) * (1 - ty)
+         + (h[at(y0 + 1, x0)] * (1 - tx) + h[at(y0 + 1, x0 + 1)] * tx) * ty;
+  }
+
+  reliefGeometry(W, H) {
+    this.buildHeights();
+    const cols = this.hCols, rows = this.hRows, k = Math.tan(ELEVATION);
+    const pos = new Float32Array((cols + 1) * (rows + 1) * 3), uv = new Float32Array((cols + 1) * (rows + 1) * 2);
+    for (let r = 0; r <= rows; r++) {
+      for (let c = 0; c <= cols; c++) {
+        const i = r * (cols + 1) + c, x = Math.min(c * 8, W), z = Math.min(r * 8, H), h = this.heights[i];
+        pos.set([x, h, z + h / k], i * 3);
+        uv.set([x / W, 1 - z / H], i * 2);
+      }
+    }
+    const idx = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const a = r * (cols + 1) + c, b = a + 1, d = a + cols + 1, e = d + 1;
+        idx.push(a, d, b, b, d, e);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    // Ambient occlusion (A5): darken ground vertices at the foot of relief walls and trunks.
+    const col = new Float32Array(pos.length);
+    for (let r = 0; r <= rows; r++) {
+      for (let c = 0; c <= cols; c++) {
+        const i = r * (cols + 1) + c, h = this.heights[i];
+        let occ = 0;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const rr = r + dr, cc = c + dc;
+            if ((!dr && !dc) || rr < 0 || cc < 0 || rr > rows || cc > cols) continue;
+            const rise = this.heights[rr * (cols + 1) + cc] - h;
+            if (rise > 0) occ = Math.max(occ, rise / (Math.hypot(dr, dc) * 8 + 10));
+          }
+        }
+        const v = 1 - Math.min(AO_MAX, occ * AO_GAIN);
+        col.set([v, v, v], i * 3);
+      }
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return geo;
+  }
+
+  // Toggle 4x MMPX textures (ground, canopy, sprites) vs raw GBA pixels.
+  setHd(on) {
+    this.hd = on && !!this.sets.hd;
+    const set = this.hd ? this.sets.hd : this.sets.pixel;
+    this.groundTex = set.ground;
+    this.canopyTex = set.canopy;
+    this.phase = -1; // force a map swap on the next frame
   }
 
   buildActors() {
@@ -241,12 +435,13 @@ export class RemasterRenderer {
     this.spriteGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
   }
 
-  tex(img) {
+  tex(img, smooth = false) {
     let t = this.texCache.get(img);
     if (!t) {
       t = new THREE.Texture(img);
       t.colorSpace = THREE.SRGBColorSpace;
-      t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+      if (smooth) { t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; }
+      else { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; }
       t.needsUpdate = true;
       this.texCache.set(img, t);
     }
@@ -324,9 +519,18 @@ export class RemasterRenderer {
 
   render(game, events = game.events) {
     this.time++;
+    this.windUniforms.uTime.value = this.time / 60;
+    this.windUniforms.uSway.value = this.hd ? 1 : 0.35;
+    for (const s of this.shafts) s.m.material.opacity = 0.10 + 0.06 * Math.sin(this.time / 90 + s.phase);
     const A = this.A;
-    const [gx, gy] = game.camera();
-    const want = new THREE.Vector3(gx + 120, 0, gy + 84);
+    // Widescreen follow with a small, slow look-ahead in the walking direction, clamped to the map.
+    const p = game.player, W = A.map.width, H = A.map.height;
+    const [lx, lz] = p.state === 'walk' ? LOOK_AHEAD[p.facing] : [0, 0];
+    this.look.lerp(new THREE.Vector3(lx, 0, lz), 0.035);
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    const want = new THREE.Vector3(
+      clamp(p.x + 8 + this.look.x, VIEW_W / 2, W - VIEW_W / 2), 0,
+      clamp(p.y + this.look.z, VIEW_H / 2, H - VIEW_H / 2) + 4);
     if (!this.smooth) this.smooth = want.clone();
     this.smooth.lerp(want, 0.12);
     const t = this.target.copy(this.smooth);
@@ -340,10 +544,12 @@ export class RemasterRenderer {
     this.sun.shadow.camera.updateProjectionMatrix();
 
     const ph = game.animPhase;
-    if (this.groundMat.map !== this.groundTex[ph]) {
+    if (this.phase !== ph) {
+      this.phase = ph;
       this.groundMat.map = this.groundTex[ph];
       this.canopyMat.map = this.canopyTex[ph];
       this.canopy.customDepthMaterial.map = this.canopyTex[ph];
+      this.groundMat.needsUpdate = this.canopyMat.needsUpdate = this.canopy.customDepthMaterial.needsUpdate = true;
     }
 
     const seen = new Set();
@@ -351,11 +557,12 @@ export class RemasterRenderer {
       const m = this.actorMesh(e);
       seen.add(m);
       const f = A.sprites[e.kind].frame(e.anim.group, e.facing, e.anim.frame);
-      const tex = this.tex(f.img);
+      const tex = this.hd && f.hdImg ? this.tex(f.hdImg, true) : this.tex(f.img);
       const mat = m.mesh.material;
       if (mat.map !== tex) { mat.map = tex; mat.needsUpdate = true; m.mesh.customDepthMaterial.map = tex; m.mesh.customDepthMaterial.needsUpdate = true; }
       const bottom = e.y + f.y + f.h;          // frame bottom edge = ground contact line
-      m.mesh.position.set(e.x + f.x + f.w / 2, 0.2, bottom - 1);
+      const lift = this.heightAt(e.x + 8, e.y + 6), push = lift / Math.tan(ELEVATION);
+      m.mesh.position.set(e.x + f.x + f.w / 2, 0.2 + lift, bottom - 1 + push);
       m.mesh.scale.set(f.w, f.h, 1);
       m.mesh.quaternion.copy(cam.quaternion);
       mat.emissiveIntensity = e.flash ? (e.flash / 20) * 0.9 : 0;
@@ -363,7 +570,7 @@ export class RemasterRenderer {
       const a = e.alpha ?? 1;
       mat.transparent = a < 1; mat.opacity = a;
       m.mesh.visible = m.blob.visible = a > 0.02;
-      m.blob.position.set(e.x + 8, 0.25, e.y + 6);
+      m.blob.position.set(e.x + 8, 0.25 + lift, e.y + 6 + push);
       m.blob.scale.set(e.kind === 'wolf' ? 26 : 16, 1, e.kind === 'wolf' ? 10 : 7);
       m.blob.material.opacity = 0.42 * a;
       if (e.state === 'walk' || e.state === 'approach') {
@@ -373,7 +580,6 @@ export class RemasterRenderer {
     for (const m of this.meshes.values()) if (!seen.has(m)) m.mesh.visible = m.blob.visible = false;
 
     // Ki charge glow during the pose, then orb lights travelling with projectiles.
-    const p = game.player;
     const charging = p.state === 'ki';
     this.orbs.forEach((o, i) => {
       const s = game.projectiles[i];

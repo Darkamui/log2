@@ -60,9 +60,15 @@ async function boot() {
     stage.dataset.mode = mode;
     for (const b of document.querySelectorAll('[data-set-mode]')) b.classList.toggle('on', b.dataset.setMode === mode);
     const box = $('#remaster-wrap').getBoundingClientRect();
-    const w = Math.min(box.width, box.height * 1.5);  // fit 3:2 like the GBA screen
-    if (w > 0) remaster.resize(Math.round(w), Math.round(w / 1.5));
+    const w = Math.min(box.width, box.height * 16 / 9);  // remaster is widescreen (QoL), original stays 3:2
+    if (w > 0) remaster.resize(Math.round(w), Math.round(w * 9 / 16));
   }
+  function setHd(on) {
+    remaster.setHd(on);
+    localStorage.setItem('log2-hd', remaster.hd ? '1' : '0');
+    const tag = $('#hd-tag'); if (tag) tag.textContent = remaster.hd ? 'MMPX 4×' : 'GBA pixels';
+  }
+  setHd(localStorage.getItem('log2-hd') !== '0');
   function setMode(m) { mode = m; localStorage.setItem('log2-mode', m); requestAnimationFrame(layout); }
   addEventListener('resize', layout);
   for (const b of document.querySelectorAll('[data-set-mode]')) b.addEventListener('click', () => setMode(b.dataset.setMode));
@@ -71,6 +77,7 @@ async function boot() {
     else if (e.code === 'Digit2') setMode('remaster');
     else if (e.code === 'Digit3') setMode('split');
     else if (e.code === 'Tab') { e.preventDefault(); setMode({ original: 'remaster', remaster: 'split', split: 'original' }[mode]); }
+    else if (e.code === 'KeyH') setHd(!remaster.hd);
     else if (e.code === 'KeyP') paused = !paused;
     else if (e.code === 'KeyR') { game = make(); }
   });
@@ -113,6 +120,9 @@ async function boot() {
     get game() { return game; },
     get mode() { return mode; },
     setMode,
+    setHd,
+    get remaster() { return remaster; },   // debug/review access (prototype/shots.mjs)
+    get hd() { return remaster.hd; },
     pause(v = true) { paused = v; },
     reset() { game = make(); defeated = 0; },
     hold(state) { input.override = state; },
