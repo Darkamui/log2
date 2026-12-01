@@ -1,0 +1,41 @@
+# ROM addresses, instruction mode, research labels (not original debug symbols).
+# Source: pinned Legacy engine notes, includes, AnimationCheck and enemy AI decoder.
+0800775a thumb Sprite_SelectDescriptor
+08007772 thumb Sprite_UploadDescriptor
+08007a84 thumb Sprite_UpdateFrame
+08009324 thumb Character_GetSpriteId
+0800c390 thumb Map_LoadInternal
+08006152 thumb Map_InitRenderer
+08005f1a thumb MapRenderer_ApplyDisplayRegisters
+08005d6c thumb Collision_CheckRect
+080071fa thumb GraphicObject_IsOnScreenAndVisible
+08007298 thumb GraphicObject_HandleMessage
+0800b710 thumb MapScript_CreateNPCSprite
+0800d6de thumb MapScript_CreateCharacter
+0800e77e thumb MapScript_CreateEnemy
+0800e280 thumb CombatEntity_Create
+0801b63e thumb AI_Sequence_Create
+0801b886 thumb AI_RaceAny_Create
+0801b860 thumb AI_ParallelAny_Create
+0801aef2 thumb AI_IfPlayerWithin_Create
+0801c05a thumb AI_WhileMeleeRange_Create
+0801c7f2 thumb AI_LungeAtPlayer_Create
+0801be8a thumb AI_MeleeStrike_Create
+0801c95e thumb AI_PlayAnimTimed_Create
+0801c084 thumb AI_IdleAnim
+0801c85a thumb AI_SetWalkAnim
+0801b332 thumb AI_ChasePlayer_Create
+0801d254 thumb AI_DashTackle_Create
+0801e144 thumb AI_EnergyWaveAttack_Create
+# Derived from relative vtables in the supplied ROM; see native-analysis evidence.
+0801bd2c thumb AI_MeleeStrike_Start
+0801be78 thumb AI_MeleeStrike_Tick
+0801c5d8 thumb AI_LungeAtPlayer_Start
+0801c6de thumb AI_LungeAtPlayer_Tick
+0801c922 thumb AI_PlayAnimTimed_Start
+0801c946 thumb AI_PlayAnimTimed_Tick
+0801c834 thumb AI_SetWalkAnim_Start
+0800e582 thumb Enemy_SetAnimation
+0800e590 thumb Enemy_IsAnimation
+080088ba thumb Player_SetAnimation
+080088ca thumb Player_IsAnimation

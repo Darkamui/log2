@@ -1,25 +1,24 @@
 # Progress
 
-Active gate: **1A - technical checks passed; awaiting owner review** (2026-11-30). Gate 1B is not approved. Phase 1 as a whole is not complete.
+Active gate: **1B ? PARTIAL, stopped for independent review**. Gate 1A was independently reviewed and approved by the project director. No remastering, art direction or later gate is approved.
 
-Selected input: `roms/Dragon Ball Z - The Legacy of Goku II (USA).gba` - ALFE, revision 0, 8 MiB.
-
-SHA-256: `6e6c370c339ec9171cb1956adf837a0d342a197f78964882ef46c3086656ff75`.
+Input: `roms/Dragon Ball Z - The Legacy of Goku II (USA).gba`, ALFE revision 0, 8 MiB. SHA-256 before/after: `6e6c370c339ec9171cb1956adf837a0d342a197f78964882ef46c3086656ff75`.
 
 | Item | Status |
 |---|---|
-| Repository and environment | Existing Git repository inspected; ignore rules verified; no staging or remote push |
-| ROM identity/integrity | Header valid, SHA-1 matches local DAT reference, SHA-256 unchanged through checks |
-| Upstream tools | Fresh pinned checkouts; both built with installed toolchains; dependencies locked locally |
-| Legacy compatibility | Compiled DBZKit profile loader accepts ALFE; Bulma factory returns DBZLOG2 |
-| DragonByteZ compatibility | Built CLI identifies Legacy of Goku II USA Rev 0 |
-| Tests | Four Python checks, two synthetic profile checks, 14 upstream Zenkai checks pass; DragonByteZ test source absent |
-| mGBA reference | 0.10.5 boots selected ROM to LoG II title screen; captures saved; process closed |
-| Gohan/enemy/map references | Not extracted; exact playable variant and scene remain unselected; Gate 1B |
-| Art and gameplay | Not started |
+| Selection | Opening child Gohan sprite 57; Wolf sprite 146/stat 17; map 12/Z2A6/variation 0. Outdoor scene/enemy not observed together in emulator |
+| Sprites | All 200 Gohan and 56 wolf descriptors; four directions, origins, indexed colors/raw tiles; independent decoding matches every frame |
+| Completeness | Uncapped descriptor audit agrees; maximum arrays 5/4, so the extractor's eight-frame cap did not truncate these records |
+| Visual bundle | Native/3? character sheets, 72 array previews, 76 code-derived sequences; palettes, native/4? tiles, source-versus-reconstruction maps |
+| Environment | Four layers, 254 static plus three animated slots, both phases, 18 entity/trigger records, decorations/collision; static reconstruction matches Legacy export |
+| Code-first analysis | REA inspected/pinned but unsupported Windows raw ARM; portable Ghidra ARMv4T headless analysis executed; native evidence local |
+| mGBA | Gohan tiles/palette match captured memory; screen comparison has 48/344 opaque-pixel differences. Outdoor map/wolf and full timing not validated |
+| Tests/repeatability | 13 tests pass; all 564 selected source files identical on fresh extraction; ROM unchanged |
+| Registry | Three entries `extracted`; no reference approval inferred |
+| Art/gameplay | Not started |
 
-No identified Gate 1A ROM-profile blocker. Limits: profile recognition is not decoder validation; Legacy builds with upstream warnings; DragonByteZ cannot run its missing test suite; repository-wide Legacy license not found.
+Review: [docs/PHASE_1B_REPORT.md](docs/PHASE_1B_REPORT.md), [docs/GATE_1B_REPRODUCIBILITY.md](docs/GATE_1B_REPRODUCIBILITY.md), `ASSET_REGISTRY.json`, `tools/gate1b-locks/`. Copyrighted evidence remains in ignored `assets/original/gate1b/`, `references/gate1b/`, `reviews/1B/`.
 
-Review bundle: `docs/PHASE_1_REPORT.md`, `docs/GATE_1A_REPRODUCIBILITY.md`, `tools/gate1a-locks/`, and local ignored `reviews/1A/alfe-20261130/`.
+Open blockers: bounded Z2A6/wolf runtime check; full layered screen comparison; animation cadence/reachability; animated-map timing. Smallest runtime input: an existing local state in Z2A6 variant 1 with a wolf visible. Alternative: reviewed controlled scene-loading harness. No open-ended screenshot/navigation workflow.
 
-Next: share the report for independent review. Recommend owner approval of Gate 1B for a small reference-extraction sample and emulator comparison. Stop here until that approval; do not infer approval from this technical pass.
+Next: share the report for independent review, then resolve remaining Gate 1B validation before Gate 2 approval. Owner authorized commit/push of permitted project code/docs/metadata only.

@@ -1,0 +1,2 @@
+# Reused installed dependency; no extra packages required for Gate 1B scripts.
+Pillow==12.3.0

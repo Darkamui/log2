@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup><BaseIntermediateOutputPath>../../.build/gate1b/extract-obj/</BaseIntermediateOutputPath></PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms><PlatformTarget>x86</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <LegacyBuild>../../third_party/gate1a-alfe/Legacy/DBZKit/Build/Release</LegacyBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DrGero"><HintPath>$(LegacyBuild)/DrGero.dll</HintPath></Reference>
+    <Reference Include="Bulma"><HintPath>$(LegacyBuild)/Bulma.dll</HintPath></Reference>
+    <Reference Include="Legacy"><HintPath>$(LegacyBuild)/Legacy.dll</HintPath></Reference>
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

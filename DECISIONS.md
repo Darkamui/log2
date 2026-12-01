@@ -19,3 +19,23 @@ Current project baseline, 2026-11-30. Approval is explicit; technical observatio
 | D013 | Proposed next gate, owner approval required | Gate 1A technical scope passes with documented coverage limits. Recommend a small Gate 1B reference extraction and emulator comparison using the selected input. No extraction or art generation is authorized until owner approval. |
 
 Evidence root: `reviews/1A/alfe-20261130/`. Full command record and limitations: `docs/PHASE_1_REPORT.md` and `docs/GATE_1A_REPRODUCIBILITY.md`.
+
+## Gate 1B authorization
+
+- Owner reports independent project-director approval of Gate 1A and explicitly authorizes Gate 1B, including exhaustive visual references for one selected Gohan variant, one enemy and one representative environment. Gate 1B review remains pending; no remastered assets or later gate authorized.
+- Commit and push of permitted project code/documentation/metadata is authorized. ROMs, copyrighted assets, emulator captures/saves and third-party clones must stay local and ignored. Existing remote: `https://github.com/Darkamui/log2.git`.
+
+## Gate 1B findings and stop, 2026-11-30
+
+| ID | Status | Decision / evidence |
+|---|---|---|
+| D014 | Selected for review | Opening child Gohan sprite 57, Wolf sprite 146/stat 17, map 12/Z2A6/variation 0. Gohan record confirmed in mGBA memory; wolves/spawns and map confirmed from ROM records. Outdoor runtime validation pending. No art-direction approval inferred. |
+| D015 | Executed | Read-only pinned Legacy wrapper, independent Python rendering, descriptor audit, native/enlarged sheets and code-derived sequences. All 256 frames match independent decoding; all 564 selected source files reproduce byte-for-byte. |
+| D016 | Owner-directed correction | Stop manual playthrough/screenshot navigation; derive references/metadata from ROM/code first. mGBA closed; reuse captured memory for bounded checks. Provisional capture names do not establish scene identity. |
+| D017 | Executed alternative | REA pinned at `1fd22f9783c4fa23dffbd1ff59dff7f060242c52`, inspected only. Windows raw ARM rejected, generic ARMv7 assumptions unsuitable, installed Node below requirement. Use portable Ghidra 12.2 directly with ARMv4T/Thumb seeds. No checks bypassed, global installs or ROM patches. |
+| D018 | Rejected analysis / correction | Broad autoanalysis followed asset data and hit context conflicts; exclude those findings. Corrected bounded seeds/direct calls with autoanalysis disabled. Final exports have no script errors/decompiler failures; machine bytes accompany interpreted C. |
+| D019 | Evidence distinction | Raw array order is not runtime animation. Handler update counts are code-derived; interrupts, reachability, semantic names and cadence remain qualified. Preview timings illustrative. Preserve raw palette words; ignore bit 15 for RGB555 comparison. |
+| D020 | Partial validation | Gohan tiles/palette match captured OAM/VRAM. Screen comparison remains 48/344 opaque pixels different; not a visual pass. Static map matches Legacy export, not an observed emulator scene. Bounded Z2A6/wolf capture or reviewed runtime harness recommended; ROM-patched debug menu rejected. |
+| D021 | Stop for review | Gate 1B PARTIAL; registry remains `extracted`. No Gate 2, remastered assets or gameplay. Commit/push permitted code/docs/metadata under owner authorization; copyrighted outputs stay local and ignored. |
+
+Evidence index: `docs/PHASE_1B_REPORT.md`, `docs/GATE_1B_REPRODUCIBILITY.md`. No paid services, generation credits or asset uploads. Complete human/agent labor time was not measured separately.

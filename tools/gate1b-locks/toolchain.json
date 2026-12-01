@@ -1,0 +1,44 @@
+{
+  "gate": "1B",
+  "date_local": "2026-11-30",
+  "reuse": "tools/gate1a-locks/toolchain.json",
+  "python": "3.14.6",
+  "pillow": "12.3.0",
+  "dotnet_sdk": "10.0.302",
+  "dotnet_desktop_runtime_x86": "10.0.10",
+  "legacy_commit": "514d7e07f4ac65365b063a0c780b2b69e51e8f9f",
+  "dragonbytez_commit": "b2691209fa873cc0c1d7aa9cdea7c1da4430afe4",
+  "rea": {
+    "url": "https://github.com/morluto/rea.git",
+    "commit": "1fd22f9783c4fa23dffbd1ff59dff7f060242c52",
+    "version": "7.0.0",
+    "license": "MIT; dependencies have separate notices",
+    "node_required": "^22.23.4 || ^24.22.1 || >=26.12.1",
+    "node_installed": "24.18.0",
+    "execution": "Source inspected; not installed, built or run",
+    "blocker": "Pinned Windows Ghidra provider rejects raw ARM; generic ARM profile uses ARMv7/A32 assumptions, unsuitable for this ARM7TDMI/Thumb import. Installed Node also below package requirement."
+  },
+  "ghidra": {
+    "version": "12.2",
+    "release": "Ghidra_12.2_build",
+    "url": "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip",
+    "archive_sha256": "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67",
+    "license": "Apache-2.0 with bundled component notices",
+    "path": ".build/gate1b/ghidra_12.2_PUBLIC",
+    "jdk_required": "25, 64-bit",
+    "jdk_used": "Existing Android Studio JBR OpenJDK 25.0.2+-15348964-b329.117",
+    "processor": "ARM:LE:32:v4t",
+    "compiler_spec": "default",
+    "raw_rom_memory_base": "0x08000000",
+    "analysis": "Bounded Thumb seeds and concrete direct calls; automatic whole-ROM analysis disabled"
+  },
+  "mgba": {
+    "version": "0.10.5",
+    "commit": "26b7884bc25a5933960f3cdcd98bac1ae14d42e2",
+    "exe_sha256": "feb3695aea18a57841a5058729fb1a679ad12a5a4e00f0de00ff1c0ba1a6798c",
+    "execution": "Local boot/input/captures; closed. Later checks read saved memory evidence offline."
+  },
+  "system_installs": [],
+  "paid_service_calls": 0,
+  "asset_uploads": 0
+}

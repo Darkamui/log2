@@ -1,8 +1,145 @@
 {
   "schema_version": 1,
   "assets": [
-    {"id":"character.gohan.prototype","type":"character","status":"planned","source_variant":null,"source_rom_sha256":null,"source_locator":null,"source_tool":null,"source_path":null,"source_sha256":null,"reference_id":null,"master_id":null,"preset_id":null,"modern_path":null,"modern_sha256":null,"qa_evidence":[],"known_issues":["Exact variant and asset ID unverified"]},
-    {"id":"character.enemy.prototype","type":"character","status":"planned","source_variant":null,"source_rom_sha256":null,"source_locator":null,"source_tool":null,"source_path":null,"source_sha256":null,"reference_id":null,"master_id":null,"preset_id":null,"modern_path":null,"modern_sha256":null,"qa_evidence":[],"known_issues":["Enemy selection pending map verification"]},
-    {"id":"map.prototype","type":"map","status":"planned","source_variant":null,"source_rom_sha256":null,"source_locator":null,"source_tool":null,"source_path":null,"source_sha256":null,"reference_id":null,"master_id":null,"preset_id":null,"modern_path":null,"modern_sha256":null,"qa_evidence":[],"known_issues":["Exact map ID and bounds unverified"]}
+    {
+      "id": "character.gohan.prototype",
+      "type": "character",
+      "status": "extracted",
+      "source_variant": "Opening child Gohan, black hair, sprite 57",
+      "source_rom_sha256": "6e6c370c339ec9171cb1956adf837a0d342a197f78964882ef46c3086656ff75",
+      "source_locator": {
+        "sprite_id": 57,
+        "record_file_offset": "0x2A1470",
+        "descriptor_count": 200,
+        "group_slots": 18,
+        "nonempty_groups": 14,
+        "directions": [
+          "down",
+          "up",
+          "left",
+          "right"
+        ]
+      },
+      "source_tool": {
+        "name": "Gate1BExtract / pinned Legacy + independent Python + headless Ghidra",
+        "legacy_commit": "514d7e07f4ac65365b063a0c780b2b69e51e8f9f",
+        "locks": "tools/gate1b-locks/toolchain.json"
+      },
+      "source_path": "assets/original/gate1b/characters/sprite_057",
+      "source_sha256": "e8f05e3b755cb041c5e180e140c5b22411b993a017285170985903571cb78778",
+      "reference_id": "references/gate1b/characters/sprite_057",
+      "master_id": null,
+      "preset_id": null,
+      "modern_path": null,
+      "modern_sha256": null,
+      "qa_evidence": [
+        "references/gate1b/characters/sprite_057/validation.json",
+        "reviews/1B/repeat-validation.json",
+        "reviews/1B/artifact-manifest.json",
+        "references/gate1b/runtime_gohan/validation.json",
+        "reviews/1B/native-metadata/analysis.json"
+      ],
+      "known_issues": [
+        "All descriptors extracted; action reachability and hardware-frame cadence not fully validated.",
+        "Active tiles/palette match mGBA memory; screen crop differs on 48 of 344 opaque pixels."
+      ],
+      "source_hash_target": "assets/original/gate1b/characters/sprite_057/source.json"
+    },
+    {
+      "id": "character.enemy.prototype",
+      "type": "character",
+      "status": "extracted",
+      "source_variant": "Brown Wolf, sprite 146, selected-map stat 17",
+      "source_rom_sha256": "6e6c370c339ec9171cb1956adf837a0d342a197f78964882ef46c3086656ff75",
+      "source_locator": {
+        "sprite_id": 146,
+        "record_file_offset": "0x3A5BA0",
+        "descriptor_count": 56,
+        "group_slots": 7,
+        "nonempty_groups": 4,
+        "stat_index": 17,
+        "initial_ai_state": 74,
+        "map_spawn_positions": [
+          [
+            184,
+            360
+          ],
+          [
+            384,
+            328
+          ]
+        ]
+      },
+      "source_tool": {
+        "name": "Gate1BExtract / pinned Legacy + independent Python + headless Ghidra",
+        "legacy_commit": "514d7e07f4ac65365b063a0c780b2b69e51e8f9f",
+        "locks": "tools/gate1b-locks/toolchain.json"
+      },
+      "source_path": "assets/original/gate1b/characters/sprite_146",
+      "source_sha256": "e86e3e3fb488fe174038f2bbb98cd01d1532bce431c945974d43a5acb5cd133c",
+      "reference_id": "references/gate1b/characters/sprite_146",
+      "master_id": null,
+      "preset_id": null,
+      "modern_path": null,
+      "modern_sha256": null,
+      "qa_evidence": [
+        "references/gate1b/characters/sprite_146/validation.json",
+        "reviews/1B/repeat-validation.json",
+        "reviews/1B/artifact-manifest.json",
+        "reviews/1B/enemy-ai.txt",
+        "reviews/1B/native-metadata/analysis.json"
+      ],
+      "known_issues": [
+        "Selected wolf not runtime-observed in mGBA.",
+        "Melee frame counts derived from native handler; full runtime timing unverified."
+      ],
+      "source_hash_target": "assets/original/gate1b/characters/sprite_146/source.json"
+    },
+    {
+      "id": "map.prototype",
+      "type": "map",
+      "status": "extracted",
+      "source_variant": "East District 439 forest/cliff/path, Z2A6, variation index 0",
+      "source_rom_sha256": "6e6c370c339ec9171cb1956adf837a0d342a197f78964882ef46c3086656ff75",
+      "source_locator": {
+        "map_index": 12,
+        "zone": 2,
+        "area": 6,
+        "variation_index": 0,
+        "runtime_variant": 1,
+        "map_header_file_offset": "0x6966E0",
+        "pixel_bounds": [
+          584,
+          536
+        ],
+        "layer_count": 4,
+        "static_tile_slots": 254,
+        "animated_tile_slots": 3,
+        "entity_trigger_records": 18
+      },
+      "source_tool": {
+        "name": "Gate1BExtract / pinned Legacy + independent Python + headless Ghidra",
+        "legacy_commit": "514d7e07f4ac65365b063a0c780b2b69e51e8f9f",
+        "locks": "tools/gate1b-locks/toolchain.json"
+      },
+      "source_path": "assets/original/gate1b/map_012_v0",
+      "source_sha256": "52c41f3ae2bdc9cc9550da56231b12e4456de90bd54ca9c9e3be3735f1b3c1c6",
+      "reference_id": "references/gate1b/map_012_v0",
+      "master_id": null,
+      "preset_id": null,
+      "modern_path": null,
+      "modern_sha256": null,
+      "qa_evidence": [
+        "references/gate1b/map_012_v0/validation.json",
+        "reviews/1B/repeat-validation.json",
+        "reviews/1B/artifact-manifest.json"
+      ],
+      "known_issues": [
+        "Independent layers/composite match Legacy export; same-area mGBA comparison missing.",
+        "Animated tile phase duration unknown; preview timing illustrative.",
+        "Conditional triggers and entity visibility require runtime validation."
+      ],
+      "source_hash_target": "assets/original/gate1b/map_012_v0/map.json"
+    }
   ]
 }
