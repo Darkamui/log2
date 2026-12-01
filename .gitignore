@@ -28,3 +28,6 @@ __pycache__/
 
 # User-supplied ROM companion folder at repository root
 /Dragon Ball Z - The Legacy of Goku I & II (USA)/
+
+# Residue from initial probe restore, before moving intermediates into .build
+/tools/legacy_probe/obj/

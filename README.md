@@ -4,7 +4,7 @@ Private, local research prototype. The experiment is whether faithful modern ass
 
 ## Start here (Windows, Codex IDE)
 1. Extract this starter into a new folder `LOG2-Remake` (not into an existing project without checking conflicts).
-2. Put your lawfully obtained ROM or ROM ZIP in `roms/`. Do not commit or upload it. The supplied compilation is supported by the inspection script, not yet by the extraction tools.
+2. Put your lawfully obtained ROM in `roms/`. The selected input is `Dragon Ball Z - The Legacy of Goku II (USA).gba` (ALFE, revision 0, 8 MiB). Do not commit or upload it. See `docs/PHASE_1.md` for its identity and `PROGRESS.md` for gate status.
 3. Open this folder as a workspace in Codex IDE. Enable local terminal/file access as appropriate. No external services or paid generation are needed for Phase 1.
 4. Copy the prompt in `START_CODEX.md` into Codex. It should read `AGENTS.md` automatically; the prompt also explicitly directs it to the other documents.
 5. At the first milestone, share `docs/PHASE_1_REPORT.md` here, with the requested review images if available. Codex stops before Phase 2. If compatibility fails, it reports a specific blocker instead of faking an extraction.

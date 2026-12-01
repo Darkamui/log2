@@ -24,7 +24,8 @@ def main():
         'cwd': str(args.cwd.resolve()), 'argv': command,
         'environment_overrides': {k: os.environ[k] for k in (
             'DOTNET_CLI_HOME', 'NUGET_PACKAGES', 'DOTNET_CLI_TELEMETRY_OPTOUT',
-            'DOTNET_SKIP_FIRST_TIME_EXPERIENCE') if k in os.environ},
+            'DOTNET_SKIP_FIRST_TIME_EXPERIENCE',
+            'DOTNET_GENERATE_ASPNET_CERTIFICATE') if k in os.environ},
     }
     started = time.monotonic()
     with args.log.open('w', encoding='utf-8') as output:
@@ -38,7 +39,10 @@ def main():
     record['elapsed_seconds'] = round(time.monotonic() - started, 3)
     args.log.with_suffix(args.log.suffix + '.json').write_text(
         json.dumps(record, indent=2) + '\n', encoding='utf-8')
-    print(args.log.read_text(encoding='utf-8', errors='replace'))
+    lines = args.log.read_text(encoding='utf-8', errors='replace').splitlines()
+    if len(lines) > 60:
+        print(f'[Showing last 60 of {len(lines)} lines; full output: {args.log}]')
+    print('\n'.join(lines[-60:]))
     print(json.dumps(record))
     return record['exit_code']
 

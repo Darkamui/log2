@@ -1,0 +1,43 @@
+{
+  "gate": "1A",
+  "date_local": "2026-11-30",
+  "timezone": "America/Toronto",
+  "upstream": [
+    {
+      "url": "https://github.com/Arefu/Legacy.git",
+      "commit": "514d7e07f4ac65365b063a0c780b2b69e51e8f9f",
+      "path": "third_party/gate1a-alfe/Legacy",
+      "license": "No repository-wide license found; JCALG1 component has MIT license"
+    },
+    {
+      "url": "https://github.com/spicybung/DragonByteZ.git",
+      "commit": "b2691209fa873cc0c1d7aa9cdea7c1da4430afe4",
+      "path": "third_party/gate1a-alfe/DragonByteZ",
+      "license": "MIT original source; viogsf/VBA-M notices GPL v2, vendored license allows v2 or later; APU headers LGPL 2.1 or later"
+    }
+  ],
+  "python": "3.14.6",
+  "dotnet_sdk": "10.0.302",
+  "dotnet_desktop_runtime_x86": "10.0.10",
+  "cmake": "4.3.1-msvc1",
+  "cmake_generator": "Visual Studio 18 2026",
+  "msvc": "19.51.36252.0",
+  "windows_sdk": "10.0.26100.0",
+  "dragonbytez": "0.7.0",
+  "mgba": {
+    "version": "0.10.5",
+    "reported_commit": "26b7884bc25a5933960f3cdcd98bac1ae14d42e2",
+    "qt_exe_sha256": "feb3695aea18a57841a5058729fb1a679ad12a5a4e00f0de00ff1c0ba1a6798c",
+    "origin": "Existing local Windows 32-bit portable installation; no download this session",
+    "license": "MPL 2.0 plus bundled component notices"
+  },
+  "rom": {
+    "path": "roms/Dragon Ball Z - The Legacy of Goku II (USA).gba",
+    "game_code": "ALFE",
+    "revision": 0,
+    "size_bytes": 8388608,
+    "sha256": "6e6c370c339ec9171cb1956adf837a0d342a197f78964882ef46c3086656ff75"
+  },
+  "evidence_directory": "reviews/1A/alfe-20261130",
+  "nuget_lockfiles": "Copy each <project>.packages.lock.json to third_party/gate1a-alfe/Legacy/DBZKit/<project>/packages.lock.json before --locked-mode restore."
+}
