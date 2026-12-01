@@ -1,0 +1,4 @@
+0800C1AC thumb MapTrigger_DoorWarp_Poll
+0800C232 thumb MapTrigger_CreateDoorWarp
+0800D8AE thumb Trigger_ActivatorEveryFrame
+0800C584 thumb Map_Load

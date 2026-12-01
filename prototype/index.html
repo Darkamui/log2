@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LoG2 · Z2A6 visual remake prototype (local)</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./src/style.css">
+  <script type="importmap">
+  { "imports": {
+      "three": "./node_modules/three/build/three.module.js",
+      "three/addons/": "./node_modules/three/examples/jsm/"
+  } }
+  </script>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <strong>East District 439</strong>
+      <span>Zone 2 · Area 6 · prototype slice</span>
+    </div>
+    <nav aria-label="View mode">
+      <button data-set-mode="original">1 Original</button>
+      <button data-set-mode="remaster">2 Remaster</button>
+      <button data-set-mode="split">3 Side by side</button>
+    </nav>
+  </header>
+
+  <main id="stage" data-mode="split">
+    <section class="pane" id="original-pane">
+      <h2>Original <small>GBA-exact background composition</small></h2>
+      <div class="frame gba"><canvas id="original"></canvas></div>
+    </section>
+    <section class="pane" id="remaster-pane">
+      <h2>Remaster <small>proposed HD-2D presentation</small></h2>
+      <div class="frame" id="remaster-wrap"><canvas id="remaster"></canvas></div>
+    </section>
+    <p id="status">Loading local assets…</p>
+  </main>
+
+  <footer>
+    <div class="hud">
+      <span class="hpbar" id="hp" title="Placeholder health"><i></i></span>
+      <span>Wolves <b id="wolves">0</b></span>
+      <span>Frame <b id="frame">0</b></span>
+      <span>Anchor <b id="pos">–</b></span>
+    </div>
+    <div class="keys">
+      <kbd>←↑↓→</kbd>/<kbd>WASD</kbd> move · <kbd>Z</kbd> attack · <kbd>X</kbd> ki · <kbd>Tab</kbd> mode · <kbd>P</kbd> pause · <kbd>R</kbd> reset
+    </div>
+  </footer>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

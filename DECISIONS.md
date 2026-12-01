@@ -39,3 +39,15 @@ Evidence root: `reviews/1A/alfe-20261130/`. Full command record and limitations:
 | D021 | Stop for review | Gate 1B PARTIAL; registry remains `extracted`. No Gate 2, remastered assets or gameplay. Commit/push permitted code/docs/metadata under owner authorization; copyrighted outputs stay local and ignored. |
 
 Evidence index: `docs/PHASE_1B_REPORT.md`, `docs/GATE_1B_REPRODUCIBILITY.md`. No paid services, generation credits or asset uploads. Complete human/agent labor time was not measured separately.
+
+## Runtime validation and prototype, 2026-11-30
+
+| ID | Status | Decision / evidence |
+|---|---|---|
+| D022 | Owner override | The owner gave the agent full repository authority ("you are the repo master now … go all the way till you can present me a prototype"). This lifts the single-milestone limit and the Phase 1 no-gameplay rule for this prototype only. The ROM, asset, upload, paid-generation and push rules in AGENTS.md still apply. No gate or art direction is approved as a result. |
+| D023 | Executed | Headless harness: a static libmgba 0.10.5 (commit `26b7884b…`) wrapped by `tools/mgba_probe/log2probe.c`, driven by `log2re/probe.py`. Rejected: a debug-menu ROM patch (modifies the ROM), Qt+Lua (timing tied to the window), and a full epoxy/GL build (configure failed, not needed). |
+| D024 | Executed | Reach Z2A6 with a RAM-only door warp. A live trigger object is pointed at a synthetic record in unused EWRAM, so the game's own `Map_Load` runs. The ROM is hashed before and after. Four states are byte-reproducible. Evidence: `docs/RUNTIME_Z2A6.md`. |
+| D025 | Executed | Prototype stack: plain ES modules plus three 0.181.0 (exact, locked), served on 127.0.0.1 only. Godot is not installed, and installing it was not needed to answer the prototype question. This does not decide the production engine. |
+| D026 | Observed | Camera = BG0 scroll. Layer PNGs are in world coordinates. Draw order is BG3, BG2, BG0, OBJ, BG1. Animated slots 893–895 have 2 phases of 20 frames. Palette expansion is `(v<<3)\|(v>>2)`. The layered rebuild gives 0/38,400 mismatches. |
+| D027 | Executed | Verification uses playwright-core 1.56.1 (exact devDependency) with the installed Edge (`channel msedge`). Chrome is absent and no browser was installed. 10/10 checks pass, including a pixel diff of the browser renderer against mGBA. |
+| D028 | Proposed, approval required | The HD-2D remaster view (tilted camera, lit ground, canopy shadows, post-processing) is a proposal for D007, not an approved direction. Combat numbers, ki graphic and hit timing are placeholders. Next: owner review of `docs/PROTOTYPE_REPORT.md`. |

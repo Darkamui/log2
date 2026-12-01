@@ -1,0 +1,17 @@
+{
+  "name": "log2-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local Z2A6 visual-remake prototype: original vs remastered view of the same runtime-verified scene.",
+  "type": "module",
+  "scripts": {
+    "assets": "python ../tools/build_prototype_assets.py",
+    "serve": "python ../tools/serve_prototype.py"
+  },
+  "dependencies": {
+    "three": "0.181.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
+  }
+}

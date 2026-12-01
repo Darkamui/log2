@@ -31,3 +31,6 @@ __pycache__/
 
 # Residue from initial probe restore, before moving intermediates into .build
 /tools/legacy_probe/obj/
+
+# Prototype npm dependencies (package-lock.json is committed)
+node_modules/

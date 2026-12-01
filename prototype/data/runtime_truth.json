@@ -1,0 +1,38 @@
+{
+  "_about": "Numeric facts measured in headless mGBA 0.10.5 (tools/mgba_probe) on ALFE rev 0, Z2A6 runtime variant 1. See docs/RUNTIME_Z2A6.md for commands. status: observed | inferred | placeholder.",
+  "rom_sha256": "6e6c370c339ec9171cb1956adf837a0d342a197f78964882ef46c3086656ff75",
+  "screen": { "width": 240, "height": 160, "fps": 59.7275, "status": "observed" },
+  "camera": {
+    "rule": "camera = BG0 scroll; exported layer PNGs are world coordinates; BGn hardware scroll = camera + 64n mod 512",
+    "follow": "camera = player anchor + (8, 0) - (120, 80), clamped to map bounds",
+    "verified": "0 / 38400 BG pixels differ vs mGBA at 6 captures (tools/compare_z2a6_layers.py)",
+    "status": "observed"
+  },
+  "draw_order": { "back_to_front": ["BG3", "BG2", "BG0", "OBJ", "BG1"], "status": "observed (BGCNT priorities 3,1,3,3; OBJ between)" },
+  "animated_tiles": { "slots": [893, 894, 895], "phases": 2, "frames_per_phase": 20, "status": "observed (VRAM trace)" },
+  "collision": { "cell": 8, "set_bit": "walkable", "status": "observed (format) / inferred (foot probe)" },
+  "sprite_anchor": { "rule": "OAM top-left = anchor + (descriptor X, descriptor Y)", "status": "observed for 16x32 frames" },
+  "gohan": {
+    "sprite": 57,
+    "facing": ["down", "up", "left", "right"],
+    "groups": { "idle": 0, "walk": 1, "hit": 3, "ki": 5, "attack": 6 },
+    "walk": { "ticks_per_frame": 8, "frames": 4, "speed_px_per_frame": 1.25, "status": "observed (56 px / 46 frames, alternating 2/3 px per 2 frames)" },
+    "attack": { "ticks": [4, 4, 4, 4], "button": "A", "status": "observed" },
+    "ki": { "ticks": [8, 16], "button": "B", "status": "observed pose timing; projectile graphic not extracted (placeholder)" },
+    "hit": { "status": "inferred from group 3 'reaction pose' label; knockback ~0.75 px/frame observed while idle under wolf attack" },
+    "spawn_anchor": [280, 284]
+  },
+  "wolf": {
+    "sprite": 146,
+    "spawns": [[184, 360], [384, 328]],
+    "groups": { "idle": 0, "walk": 1, "bite": 6 },
+    "walk": { "ticks_per_frame": 8, "speed_px_per_frame": 1.2, "status": "observed" },
+    "bite": { "ticks": [4, 4, 4, 4], "status": "observed" },
+    "cycle": {
+      "sequence": ["idle", "approach", "bite", "retreat", "idle"],
+      "retreat_px": 37, "retreat_frames": 36, "idle_frames": [20, 60],
+      "status": "observed sequence; durations rounded from one 660-frame trace"
+    },
+    "hp": { "value": 3, "status": "placeholder (stat 17 not decoded)" }
+  }
+}
