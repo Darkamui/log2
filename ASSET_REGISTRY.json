@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "assets": [
+    {"id":"character.gohan.prototype","type":"character","status":"planned","source_variant":null,"source_rom_sha256":null,"source_locator":null,"source_tool":null,"source_path":null,"source_sha256":null,"reference_id":null,"master_id":null,"preset_id":null,"modern_path":null,"modern_sha256":null,"qa_evidence":[],"known_issues":["Exact variant and asset ID unverified"]},
+    {"id":"character.enemy.prototype","type":"character","status":"planned","source_variant":null,"source_rom_sha256":null,"source_locator":null,"source_tool":null,"source_path":null,"source_sha256":null,"reference_id":null,"master_id":null,"preset_id":null,"modern_path":null,"modern_sha256":null,"qa_evidence":[],"known_issues":["Enemy selection pending map verification"]},
+    {"id":"map.prototype","type":"map","status":"planned","source_variant":null,"source_rom_sha256":null,"source_locator":null,"source_tool":null,"source_path":null,"source_sha256":null,"reference_id":null,"master_id":null,"preset_id":null,"modern_path":null,"modern_sha256":null,"qa_evidence":[],"known_issues":["Exact map ID and bounds unverified"]}
+  ]
+}

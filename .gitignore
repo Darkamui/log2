@@ -1,0 +1,30 @@
+# Keep original and derivative franchise media local
+/roms/*
+!/roms/.gitkeep
+/assets/original/*
+!/assets/original/.gitkeep
+/assets/remastered/*
+!/assets/remastered/.gitkeep
+/references/*
+!/references/.gitkeep
+/reviews/*
+!/reviews/.gitkeep
+/third_party/*
+!/third_party/.gitkeep
+*.gba
+*.gb
+*.gbc
+*.sav
+*.ss[0-9]
+*.zip
+*.7z
+*.blend1
+.env
+.env.*
+__pycache__/
+.venv/
+.godot/
+.build/
+
+# User-supplied ROM companion folder at repository root
+/Dragon Ball Z - The Legacy of Goku I & II (USA)/
