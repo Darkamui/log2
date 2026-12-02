@@ -1,7 +1,8 @@
 // Deterministic 60 Hz simulation shared by the original and remastered renderers.
 // Coordinates are GBA world pixels (x right, y down). Entities store their sprite *anchor*:
 // a frame is drawn at anchor + (descriptor x, descriptor y) — verified against OAM.
-// Constants come from data/runtime_truth.json; values marked placeholder there are not ROM-true.
+// Constants come from data/runtime_truth.json (A6: HP/EP, damage, hit/knockback timing and the ki
+// projectile are harness-measured); values marked placeholder or inferred there are not ROM-proven.
 
 export const DIR = { DOWN: 0, UP: 1, LEFT: 2, RIGHT: 3 };
 const DIR_VEC = [[0, 1], [0, -1], [-1, 0], [1, 0]];
@@ -48,6 +49,9 @@ class Anim {
   }
 }
 
+// Uniform pick from an observed damage set, e.g. [8, 9] (the ROM formula is not decoded).
+function roll(rng, values) { return values[Math.floor(rng() * values.length)]; }
+
 export class Game {
   constructor({ truth, map, walk, shots, seed = 439 }) {
     this.truth = truth; this.map = map; this.walk = walk; this.shots = shots;
@@ -57,17 +61,21 @@ export class Game {
     const g = truth.gohan;
     this.player = {
       kind: 'gohan', x: g.spawn_anchor[0], y: g.spawn_anchor[1], facing: DIR.DOWN, anim: new Anim(),
-      state: 'idle', timer: 0, hp: 10, maxHp: 10, flash: 0, kx: 0, ky: 0, moving: false,
+      state: 'idle', timer: 0, hp: g.stats.hp, maxHp: g.stats.hp, ep: g.stats.ep, maxEp: g.stats.ep,
+      flash: 0, kx: 0, ky: 0, moving: false,
     };
-    this.wolves = truth.wolf.spawns.map(([x, y], i) => this.makeWolf(x, y, i));
+    this.wolves = truth.wolf.spawns.map(([x, y], i) => this.makeEnemy('wolf', x, y, i));
+    this.snakes = (truth.snake?.spawns || []).map(([x, y], i) => this.makeEnemy('snake', x, y, i));
     this.projectiles = [];
     this.animPhase = 0;
   }
 
-  makeWolf(x, y, id) {
+  get enemies() { return [...this.wolves, ...this.snakes]; }
+
+  makeEnemy(kind, x, y, id) {
     return {
-      kind: 'wolf', id, x, y, spawn: [x, y], facing: DIR.DOWN, anim: new Anim(), state: 'idle',
-      timer: 30 + Math.floor(this.rng() * 30), hp: this.truth.wolf.hp.value, flash: 0, kx: 0, ky: 0,
+      kind, id, x, y, spawn: [x, y], facing: DIR.DOWN, anim: new Anim(), state: 'idle',
+      timer: 30 + Math.floor(this.rng() * 30), hp: this.truth[kind].hp.value, flash: 0, kx: 0, ky: 0,
       alpha: 1, bit: false,
     };
   }
@@ -91,6 +99,7 @@ export class Game {
     this.animPhase = Math.floor(this.frame / ft) % this.truth.animated_tiles.phases;
     this.stepPlayer(input);
     for (const w of this.wolves) this.stepWolf(w);
+    for (const s of this.snakes) this.stepSnake(s);
     this.stepProjectiles();
   }
 
@@ -108,8 +117,8 @@ export class Game {
       p.anim.step();
       p.timer++;
       if (p.state === 'attack' && p.timer === 6) this.meleeHit(p);
-      if (p.state === 'ki' && p.timer === 8) this.spawnKi(p);
-      if (p.anim.done) p.state = 'idle';
+      if (p.state === 'ki' && p.timer === g.ki_projectile.spawn_frame_after_press) this.spawnKi(p);
+      if (p.anim.done && (p.state !== 'ki' || p.timer >= g.ki_projectile.spawn_frame_after_press)) p.state = 'idle';
       else return;
     }
     if (inp.aPressed) {
@@ -117,7 +126,8 @@ export class Game {
       this.events.push({ type: 'attack', x: p.x, y: p.y });
       return;
     }
-    if (inp.bPressed) {
+    if (inp.bPressed && p.ep >= g.ki.ep_cost) {   // no ki pose at 0 EP (observed)
+      p.ep -= g.ki.ep_cost;
       p.state = 'ki'; p.timer = 0; p.anim.set(G.ki, g.ki.ticks, false);
       this.events.push({ type: 'charge', x: p.x, y: p.y });
       return;
@@ -146,44 +156,85 @@ export class Game {
     return { cx, cy };
   }
 
+  alive(e) { return e.state !== 'dead' && e.state !== 'dying'; }
+
   meleeHit(p) {
     const { cx, cy } = this.hitbox(p, 14);
-    for (const w of this.wolves) {
-      if (w.state === 'dead') continue;
-      if (Math.abs(w.x + 8 - cx) < 16 && Math.abs(w.y - 4 - cy) < 14) this.damageWolf(w, 1, p);
+    for (const w of this.enemies) {
+      if (!this.alive(w)) continue;
+      if (Math.abs(w.x + 8 - cx) < 16 && Math.abs(w.y - 4 - cy) < 14) {
+        this.damageEnemy(w, roll(this.rng, this.truth.gohan.attack.damage_vs_wolf), p);
+      }
     }
   }
 
   spawnKi(p) {
+    const k = this.truth.gohan.ki_projectile;
     const [vx, vy] = DIR_VEC[p.facing];
-    this.projectiles.push({ x: p.x + 8 + vx * 10, y: p.y - 6 + vy * 10, vx: vx * 3, vy: vy * 3, life: 70, id: this.frame });
+    const [ox, oy] = k.spawn_center_from_anchor[this.truth.gohan.facing[p.facing]];
+    this.projectiles.push({
+      x: p.x + ox, y: p.y + oy, vx: vx * k.speed_px_per_frame, vy: vy * k.speed_px_per_frame,
+      facing: p.facing, age: 0, hold: 0, id: this.frame, dead: false,
+    });
     this.events.push({ type: 'ki', x: p.x, y: p.y });
   }
 
+  // Image index of a shot for the ki sprite (observed order 0,1,2,3,2 at 8 frames each; then
+  // assumed to repeat). Frozen while the shot is held after hitting a wall.
+  kiImage(s) {
+    const k = this.truth.gohan.ki_projectile, order = k.anim_order;
+    return order[Math.floor(s.age / k.anim_ticks) % order.length];
+  }
+
   stepProjectiles() {
+    const k = this.truth.gohan.ki_projectile;
+    const [cx, cy] = this.camera();
     for (const s of this.projectiles) {
-      s.x += s.vx; s.y += s.vy; s.life--;
+      if (s.hold > 0) { if (--s.hold <= 0) s.dead = true; continue; }
+      s.x += s.vx; s.y += s.vy; s.age++;
+      // Gone once the 16x16 OBJ is fully outside the GBA view (observed for 3 facings).
+      if (s.x + 8 <= cx || s.x - 8 >= cx + 240 || s.y + 8 <= cy || s.y - 8 >= cy + 160) { s.dead = true; continue; }
       // Projectile mask: set bit lets shots through (sampled at the shot's ground position).
-      if (!this.shots.open(s.x, s.y + 6)) { s.life = 0; this.events.push({ type: 'burst', x: s.x, y: s.y }); }
-      for (const w of this.wolves) {
-        if (s.life > 0 && w.state !== 'dead' && Math.abs(w.x + 8 - s.x) < 12 && Math.abs(w.y - 6 - s.y) < 12) {
-          this.damageWolf(w, 2, { x: s.x - 8 - s.vx * 4, y: s.y - s.vy * 4 });
-          s.life = 0;
+      if (!this.shots.open(s.x, s.y + 6)) {
+        s.hold = k.on_block_hold_frames;
+        this.events.push({ type: 'burst', x: s.x, y: s.y });
+        continue;
+      }
+      for (const w of this.enemies) {
+        if (!s.dead && this.alive(w) && Math.abs(w.x + 8 - s.x) < 12 && Math.abs(w.y - 6 - s.y) < 12) {
+          this.damageEnemy(w, roll(this.rng, this.truth.gohan.ki.damage_vs_wolf), { x: s.x - 8 - s.vx * 4, y: s.y - s.vy * 4 });
+          s.dead = true;
           this.events.push({ type: 'burst', x: s.x, y: s.y });
         }
       }
     }
-    this.projectiles = this.projectiles.filter(s => s.life > 0);
+    this.projectiles = this.projectiles.filter(s => !s.dead);
   }
 
-  damageWolf(w, amount, from) {
-    w.hp -= amount;
+  damageEnemy(w, amount, from) {
+    const hurt = this.truth.wolf.hurt;   // 32-frame KnockbackSlide (observed on wolves; assumed for snakes)
+    w.hp = Math.max(0, w.hp - amount);
     w.flash = 12;
     const d = Math.hypot(w.x - from.x, w.y - from.y) || 1;
-    w.kx = (w.x - from.x) / d * 2; w.ky = (w.y - from.y) / d * 2;
+    w.kx = (w.x - from.x) / d * hurt.knockback_px_per_frame; w.ky = (w.y - from.y) / d * hurt.knockback_px_per_frame;
     w.state = w.hp <= 0 ? 'dying' : 'hurt';
-    w.timer = w.hp <= 0 ? 40 : 12;
-    this.events.push({ type: 'hit', x: w.x, y: w.y });
+    w.timer = w.hp <= 0 ? 40 : hurt.frames;
+    this.events.push({ type: 'hit', x: w.x, y: w.y, amount });
+  }
+
+  // Enemy contact damage. The player is unhittable for the whole hit reaction (inferred from +0x162).
+  hitPlayer(e, values, dx, dy, dist) {
+    const p = this.player, h = this.truth.gohan.hit;
+    if (p.state === 'hit') return false;
+    const amount = roll(this.rng, values);
+    p.hp = Math.max(0, p.hp - amount);
+    p.flash = 20; p.state = 'hit'; p.timer = h.frames;
+    const d = dist || 1;
+    p.kx = (dx / d) * h.knockback_px_per_frame; p.ky = (dy / d) * h.knockback_px_per_frame;
+    this.events.push({ type: 'bitten', x: p.x, y: p.y, amount });
+    // The ROM plays the death group and goes to game over; the prototype refills instead.
+    if (p.hp === 0) { p.hp = p.maxHp; p.ep = p.maxEp; this.events.push({ type: 'recover' }); }
+    return true;
   }
 
   faceToward(e, tx, ty) {
@@ -191,29 +242,39 @@ export class Game {
     e.facing = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? DIR.RIGHT : DIR.LEFT) : (dy > 0 ? DIR.DOWN : DIR.UP);
   }
 
+  // Shared hurt / dying / dead handling. Returns true when the enemy's turn is used up.
+  stepDowned(w) {
+    if (w.flash > 0) w.flash--;
+    switch (w.state) {
+      case 'dead':
+        if (--w.timer <= 0) Object.assign(w, this.makeEnemy(w.kind, w.spawn[0], w.spawn[1], w.id), { alpha: 0 });
+        return true;
+      case 'dying':
+        this.tryMove(w, w.kx, w.ky);
+        w.alpha = Math.max(0, w.timer / 40);
+        if (--w.timer <= 0) { w.state = 'dead'; w.timer = 360; w.alpha = 0; }
+        return true;
+      case 'hurt':
+        this.tryMove(w, w.kx, w.ky);
+        w.anim.set(this.truth[w.kind].groups.idle, [8]);
+        if (--w.timer <= 0) { w.state = w.kind === 'wolf' ? 'retreat' : 'idle'; w.timer = this.truth.wolf.cycle.retreat_frames; }
+        w.anim.step();
+        return true;
+    }
+    return false;
+  }
+
   stepWolf(w) {
     const t = this.truth.wolf, G = t.groups, p = this.player;
     const walkTicks = [8, 8, 8, 8];
-    if (w.flash > 0) w.flash--;
+    if (this.stepDowned(w)) return;
     const dx = p.x - w.x, dy = p.y - w.y, dist = Math.hypot(dx, dy);
     switch (w.state) {
-      case 'dead':
-        if (--w.timer <= 0) Object.assign(w, this.makeWolf(w.spawn[0], w.spawn[1], w.id), { alpha: 0 });
-        return;
-      case 'dying':
-        this.tryMove(w, w.kx, w.ky); w.kx *= 0.85; w.ky *= 0.85;
-        w.alpha = Math.max(0, w.timer / 40);
-        if (--w.timer <= 0) { w.state = 'dead'; w.timer = 360; w.alpha = 0; }
-        return;
-      case 'hurt':
-        this.tryMove(w, w.kx, w.ky);
-        if (--w.timer <= 0) { w.state = 'retreat'; w.timer = t.cycle.retreat_frames; }
-        break;
       case 'idle':
         w.alpha = Math.min(1, w.alpha + 0.05);
         w.anim.set(G.idle, [8]);
-        if (dist < 110) this.faceToward(w, p.x, p.y);
-        if (--w.timer <= 0 && dist < 110) w.state = 'approach';
+        if (dist < t.ai.spot_px) this.faceToward(w, p.x, p.y);
+        if (--w.timer <= 0 && dist < t.ai.spot_px) w.state = 'approach';
         else if (w.timer <= 0) w.timer = 30;
         break;
       case 'approach': {
@@ -226,15 +287,7 @@ export class Game {
       }
       case 'bite':
         w.timer++;
-        if (w.timer === 8 && !w.bit && dist < 24 && p.state !== 'hit') {
-          w.bit = true;
-          p.hp = Math.max(0, p.hp - 1);
-          p.flash = 20; p.state = 'hit'; p.timer = 14;
-          const d = dist || 1;
-          p.kx = (dx / d) * 0.75; p.ky = (dy / d) * 0.75;
-          this.events.push({ type: 'bitten', x: p.x, y: p.y });
-          if (p.hp === 0) { p.hp = p.maxHp; this.events.push({ type: 'recover' }); }
-        }
+        if (w.timer === 8 && !w.bit && dist < 24) w.bit = this.hitPlayer(w, t.bite.damage_vs_gohan, dx, dy, dist);
         if (w.anim.done) { w.state = 'retreat'; w.timer = t.cycle.retreat_frames; }
         break;
       case 'retreat': {
@@ -254,6 +307,40 @@ export class Game {
     w.anim.step();
   }
 
+  // Snake: ROM AI states 8-10 — idle until the player is within 72 px, chase at 179/256 px/frame,
+  // strike in melee range (group 6, 4x4 ticks), rest ~32 frames, chase again (observed).
+  // Strike reach and the contact frame are inferred (same as the wolf's).
+  stepSnake(s) {
+    const t = this.truth.snake, G = t.groups, p = this.player;
+    if (this.stepDowned(s)) return;
+    const dx = p.x - s.x, dy = p.y - s.y, dist = Math.hypot(dx, dy);
+    switch (s.state) {
+      case 'idle':
+      case 'retreat':
+        s.state = 'idle';
+        s.alpha = Math.min(1, s.alpha + 0.05);
+        s.anim.set(G.idle, [8]);
+        if (dist < t.ai.spot_px) s.state = 'approach';
+        break;
+      case 'approach':
+        this.faceToward(s, p.x, p.y);
+        s.anim.set(G.walk, [8, 8, 8, 8]);
+        if (dist > t.ai.spot_px * 2) { s.state = 'idle'; break; }
+        this.tryMove(s, (dx / (dist || 1)) * t.ai.speed_chase, (dy / (dist || 1)) * t.ai.speed_chase);
+        if (dist < 18) { s.state = 'bite'; s.timer = 0; s.bit = false; s.anim.set(G.strike, t.strike.ticks, false); }
+        break;
+      case 'bite':
+        s.timer++;
+        if (s.timer === 8 && !s.bit && dist < 24) s.bit = this.hitPlayer(s, t.strike.damage_vs_gohan, dx, dy, dist);
+        if (s.anim.done) { s.state = 'rest'; s.timer = t.ai.strike_rest_frames; s.anim.set(G.idle, [8]); }
+        break;
+      case 'rest':
+        if (--s.timer <= 0) s.state = 'approach';
+        break;
+    }
+    s.anim.step();
+  }
+
   camera(viewW = 240, viewH = 160) {
     const p = this.player;
     const cx = Math.min(Math.max(p.x + 8 - viewW / 2, 0), this.map.width - viewW);
@@ -263,7 +350,7 @@ export class Game {
 
   // Sprites in draw order (back to front by anchor y), for both renderers.
   actors() {
-    const list = [this.player, ...this.wolves.filter(w => w.state !== 'dead')];
+    const list = [this.player, ...this.enemies.filter(w => w.state !== 'dead')];
     return list.sort((a, b) => a.y - b.y);
   }
 }

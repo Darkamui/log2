@@ -32,6 +32,8 @@ const shot = async (name, mode) => {
 };
 
 let s = await G(() => __game.state());
+check('A6 measured stats (HP 85, EP 20, wolf 65, snake 35)', s.player.hp === 85 && s.player.ep === 20 &&
+  s.wolves.every(w => w.hp === 65) && s.snakes.length === 2 && s.snakes.every(w => w.hp === 35), { player: s.player, wolves: s.wolves, snakes: s.snakes });
 check('spawn anchor', s.player.x === 280 && s.player.y === 284, s.player);
 await shot('01-spawn-split', 'split');
 
@@ -46,7 +48,7 @@ check('wolf leaves idle', s.wolves.some(w => w.state !== 'idle'), s.wolves);
 await shot('02-wolf-engage-split', 'split');
 
 let bitten = false, killed = false;
-for (let i = 0; i < 40 && !killed; i++) {
+for (let i = 0; i < 240 && !killed; i++) {   // 13 punches of 5 vs 65 HP, 32-frame knockback
   s = await G(() => {
     const g = __game.game, p = g.player;
     const w = g.wolves.filter(w => w.state !== 'dead' && w.state !== 'dying')
@@ -59,7 +61,7 @@ for (let i = 0; i < 40 && !killed; i++) {
     if (Math.hypot(dx, dy) < 26) { __game.step(1, { a: true }); return __game.step(14, {}); }
     return __game.step(6, st);
   });
-  if (s.player.hp < 10) bitten = true;
+  if (s.player.hp < s.player.maxHp) bitten = true;
   if (s.defeated > 0) killed = true;
   if (i === 6) await shot('03-melee-remaster', 'remaster');
 }
@@ -69,11 +71,27 @@ check('wolf defeated by melee', killed, s);
 // Ki blast: settle, face east and fire.
 await G(() => __game.step(30, {}));
 await G(() => __game.step(1, { right: true }));
+const ep0 = (await G(() => __game.state())).player.ep;
 await G(() => __game.step(1, { b: true }));
 s = await G(() => __game.step(14, {}));
 check('ki projectile spawned', s.projectiles > 0, s);
+check('ki costs 2 EP', ep0 - s.player.ep === 2, { before: ep0, after: s.player.ep });
+check('ki projectile uses ROM frames', s.kiFrames, s.kiFrames);
 await shot('04-ki-remaster', 'remaster');
 await shot('05-ki-original', 'original');
+
+// Snake: idle Gohan placed beside the first snake spawn; it should chase and strike for 11-12 (observed).
+const snake = await G(() => {
+  __game.reset();
+  const g = __game.game, p = g.player, sn = g.snakes[0];
+  for (const w of g.wolves) { w.x = -999; w.y = -999; }
+  p.x = sn.x + 40; p.y = sn.y;
+  const hp0 = p.hp, seen = new Set();
+  for (let i = 0; i < 600 && p.hp === hp0; i++) { __game.step(1, {}); seen.add(sn.state); }
+  return { drop: hp0 - p.hp, states: [...seen], snake: { x: Math.round(sn.x), y: Math.round(sn.y) }, player: __game.state().player };
+});
+check('snake chases and strikes for 11-12', snake.states.includes('approach') && [11, 12].includes(snake.drop), snake);
+await shot('06-snake-original', 'original');
 
 // Original renderer vs mGBA background captures (tools/compare_z2a6_layers.py outputs).
 for (const [name, cam] of [['sweep', [168, 204]], ['z2a6-wolves-visible', [121, 324]]]) {

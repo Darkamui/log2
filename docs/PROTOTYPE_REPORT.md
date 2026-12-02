@@ -2,6 +2,8 @@
 
 Status: **built and verified locally. Not approved.** The remaster look is a proposal. It does not approve any art direction (D007 stays open).
 
+> Update 2026-12-01: Track A supersedes the placeholders and check counts below (wolf HP, ki graphic, hit timing are now measured; snakes added; 14 checks). See [TRACK_A_REPORT.md](TRACK_A_REPORT.md).
+
 ## What it is
 
 A browser prototype of one scene: East District 439 (map 12, Z2A6), with child Gohan and two wolves. It has three view modes:
@@ -28,7 +30,7 @@ Controls: arrows or WASD to move, Z/J/Space to attack (A), X/K for ki (B), 1/2/3
 Checks:
 
 ```powershell
-python -m unittest discover -s tests        # 25 tests, synthetic fixtures only
+python -m unittest discover -s tests        # synthetic fixtures only (54 tests after Track A)
 cd prototype; npm ci; node verify.mjs       # headless Edge; screenshots and verify.json go to .build/prototype/verify
 ```
 

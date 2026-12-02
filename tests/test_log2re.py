@@ -125,8 +125,19 @@ class PrototypeDataTests(unittest.TestCase):
         truth = json.loads((ROOT / "prototype/data/runtime_truth.json").read_text())
         for key in ["screen", "camera", "animated_tiles", "collision"]:
             self.assertIn("status", truth[key])
-        self.assertTrue(truth["wolf"]["hp"]["status"].startswith("placeholder"))
         self.assertEqual(truth["animated_tiles"]["frames_per_phase"], 20)
+        # A6: every gameplay value is observed or inferred, none left as a placeholder.
+        def statuses(node):
+            if isinstance(node, dict):
+                if "status" in node:
+                    yield node["status"]
+                for v in node.values():
+                    yield from statuses(v)
+        found = list(statuses(truth))
+        self.assertGreater(len(found), 15)
+        self.assertFalse([s for s in found if s.startswith("placeholder")])
+        self.assertEqual((truth["wolf"]["hp"]["value"], truth["snake"]["hp"]["value"]), (65, 35))
+        self.assertEqual((truth["gohan"]["stats"]["hp"], truth["gohan"]["stats"]["ep"]), (85, 20))
 
     def test_js_bitmask_matches_reference(self):
         if not shutil.which("node"):

@@ -101,8 +101,45 @@ Player object pointer: `0x03001FA8`. Field offsets: `+0x10` facing (0 down, 1 up
 | Spawns | (184, 360) and (384, 328) |
 | Animation groups | idle 0; walk 1 (8 ticks per frame, ≈1.2 px/frame); bite 6 (4 × 4 ticks) |
 | Behaviour cycle (one 660-frame trace in `.build/log2re/wolf_trace.json`) | idle → approach → bite → retreat (≈37 px over 36 frames, still facing the player) → idle |
-| Player knockback | ≈0.75 px/frame while the idle player is bitten |
-| HP | **Placeholder.** Stat 17 is not decoded |
+| Player knockback | ≈0.75 px/frame in screen space while bitten. In world space it is 11–21 px over the 32-frame reaction, so 0.6 px/frame is the unobstructed maximum (A6) |
+| Stats (stat 17, `g_ScouterStatDatabase` `0x086D56AC`, 24-byte entries) | HP 65, EXP 45 (observed: 13 punches of 5 kill it) |
+| AI (ROM AI tree states 74–79, `dump_enemy_ai.py`) | spot 80 px, close 48 px, back away 32 px; chase 1.0 px/frame, attack run 1.2 px/frame (distances are square roots of the `distSq` thresholds) |
+| Bite damage to Gohan | 13 ×5, 14 ×1 (a final 6 was capped by remaining HP) |
+| Hurt | 32-frame KnockbackSlide (AI states 1/2), 13–20 px world |
+
+**Gohan combat (A6, `tools/measure_combat.py`, three scripted runs from `z2a6-wolves-visible`)**
+
+| Behaviour | Measurement |
+|---|---|
+| Stats (`g_PartyState` `0x03000E90`, characters[0] at +0x0C) | HP 85, EP 20, STR 3, POW 5, END 3 |
+| Punch (A) | 5 damage to a wolf (13 of 13) |
+| Ki (B) | costs 2 EP per shot (10 of 10); 8–9 damage to a wolf (7 hits). At 0 EP there is no pose and no shot |
+| Hit reaction | group 3 for 32 frames (6 of 6). Player `+0x162` bit 15 is cleared for the whole reaction; reading it as "hittable" is *inferred* |
+| Game over | Not reproduced in the prototype: at 0 HP the prototype refills HP/EP (D036) |
+
+**Ki projectile (A6, `tools/extract_ki_projectile.py`, one shot per facing from `z2a6-free`)**
+
+| Behaviour | Measurement |
+|---|---|
+| Graphic | One 16×16 8bpp OBJ at OAM tile 712. The game streams its tiles into OBJ VRAM each frame, so it is not in the Gate 1B sprite export. Decoded with the live OBJ palette |
+| Spawn | 9 frames after the B press. Centre offset from the anchor: down (8, 0), up (8, −7), left (6, −5), right (26, −5) |
+| Motion | 3 px/frame in the facing direction |
+| Animation | 8 frames per image; order 0, 1, 2, 3, 2 (the part after image 2 was seen once per facing) |
+| End | Removed once the 16×16 box is fully outside the 240×160 view. A blocked downward shot held still for 16 frames (one sample; *inferred* general) |
+
+**Snake (sprite 118, stat 53)**
+
+| Behaviour | Measurement |
+|---|---|
+| Spawns | (160, 88) and (384, 144) (TypeId 118, `map_012_v0/entities.json`) |
+| Colours | Green in the game. The upstream PNG export skips `colour_remap.bin` for this sprite and shows purple, so the prototype decodes frames itself from the raw tiles + remap + OBJ palette (all 56 frames differ from the upstream PNGs; Gohan's and the wolf's 124 frames match exactly) |
+| Animation groups | idle 0; walk 1 (8 ticks per frame); strike 6 (4 × 4 ticks) |
+| AI (ROM AI tree states 8–10) | spot 72 px; chase 179/256 ≈ 0.7 px/frame; Wait 30. Harness trace: idle 31–32 frames after each strike |
+| Strike damage to Gohan | 11–12 (7 strikes; a final 3 capped by HP) |
+| Stats | HP 35, EXP 13, STR 7 |
+| *Inferred* | strike reach (24 px) and contact tick; hurt duration (assumed equal to the wolf's) |
+
+Runtime entities are found dynamically by the AIBrain self-pointer at `+0x19C` and the stat pointer at `+0x180` (wolf `+0x180` → stat 17, snake → stat 53). Hard-coded entity addresses are only valid while the actor is alive.
 
 **Collision.** 256×256 bits, one bit per 8×8 cell, stored as `word[8*ty + (tx>>5)]` bit `(tx & 31)`. A set bit means walkable (observed format). The foot probe the prototype uses, anchor + (3..12, 5), is *inferred*. The projectile mask uses the same layout, where a set bit means shots pass.
 
@@ -110,8 +147,18 @@ All numbers are collected in `prototype/data/runtime_truth.json`, each tagged wi
 
 ## 6. Still unknown
 
-- The snake sprite is not extracted; snakes are absent from the prototype.
-- The ki projectile graphic is not extracted; a placeholder orb is used.
-- Wolf HP and damage values (stat 17) are not decoded.
-- Exact hit-reaction timing and invulnerability frames are not measured.
+Resolved in A6 (2026-12-01): snake sprite and colours, ki projectile graphic and motion, wolf/snake stats, observed damage values, hit-reaction length. Still open:
+
+- The damage formula. The prototype rolls uniformly over the observed values (punch {5}, ki {8, 9}, bite {13, 14}, strike {11, 12}). The weighting and the STR/POW/END terms are not decoded.
+- Snake strike reach and contact tick; snake hurt duration.
+- The ki animation order beyond the observed frames; the block hold (one sample).
+- Game over, EXP and level-up are not reproduced.
 - The Select Game screen shows NEW GAME when a `.sav` is present (low priority).
+
+Reproduce A6 (read-only; the ROM hash is checked before and after):
+
+```powershell
+python tools/measure_combat.py            # -> .build/a6/combat.json (sha256 0e29a53c…5b4f, byte-identical on rerun)
+python tools/extract_ki_projectile.py     # -> assets/original/runtime/ki_projectile/ (ki.json sha256 08d63dd9…40fe3)
+python tools/build_prototype_assets.py    # stages snake (remapped) + ki into .build/prototype/assets
+```

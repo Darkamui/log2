@@ -16,7 +16,9 @@ dotnet build tools/gate1b_extract/Gate1BExtract.csproj -c Release -o third_party
 & $extractor $rom assets/original/gate1b/inventory inventory
 & $extractor $rom assets/original/gate1b/characters sprite 57
 & $extractor $rom assets/original/gate1b/characters sprite 146
+& $extractor $rom assets/original/gate1b/characters sprite 118   # snake (prototype A6; 56 descriptors, colour_remap true)
 & $extractor $rom assets/original/gate1b/map_012_v0 map 12 0
+python tools/extract_ki_projectile.py   # A6 runtime capture (needs the .build/log2re states, docs/RUNTIME_Z2A6.md)
 python -B tools/gate1b_refs.py sprites assets/original/gate1b/characters references/gate1b/characters 57 146
 python -B tools/gate1b_refs.py map assets/original/gate1b/map_012_v0 references/gate1b/map_012_v0
 python -I third_party/gate1a-alfe/Legacy/src/DBZLOG2/tools/dump_enemy_ai.py $rom reviews/1B/enemy-ai.txt

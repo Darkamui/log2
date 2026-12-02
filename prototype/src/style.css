@@ -69,6 +69,8 @@ nav button.on { color: var(--bg); background: var(--accent); border-color: var(-
   box-shadow: inset 0 0 0 1px #0006;
 }
 .hpbar i { display: block; height: 100%; width: calc(var(--hp) * 100%); background: linear-gradient(90deg, #d9452f, #f2b84b); transition: width .2s; }
+.hpbar.ep { width: 80px; }
+.hpbar.ep i { background: linear-gradient(90deg, #2f7fd9, #7fd0f2); }
 kbd {
   font: 12px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px;
   background: var(--panel); border: 1px solid var(--line); color: var(--ink);

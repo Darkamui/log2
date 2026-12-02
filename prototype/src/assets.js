@@ -66,8 +66,10 @@ export async function loadAll() {
   const hd = await loadHd(anim.phases.length);
   // Per-cell tile classes and ROM object ids (tools/classify_tiles.py); optional.
   const cells = await json('./data/cells_z2a6.json').catch(() => null);
-  const [gohan, wolf] = await Promise.all([loadSprite('gohan', !!hd), loadSprite('wolf', !!hd)]);
-  return { truth, map, anim, walk, shots, layers, phases, hd, cells, sprites: { gohan, wolf } };
+  const [gohan, wolf, snake] = await Promise.all(['gohan', 'wolf', 'snake'].map(n => loadSprite(n, !!hd)));
+  // Runtime-captured ki projectile (tools/extract_ki_projectile.py); optional.
+  const ki = await loadSprite('ki', !!hd).catch(() => null);
+  return { truth, map, anim, walk, shots, layers, phases, hd, cells, sprites: { gohan, wolf, snake, ki } };
 }
 
 // Layer image with one animated-tile phase painted in (tilemap placements, flips honored).

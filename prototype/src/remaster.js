@@ -182,7 +182,10 @@ export class RemasterRenderer {
     // Ki orbs: a fixed pool of point lights so the shader light count never changes.
     this.orbs = [0, 1].map(() => {
       const light = new THREE.PointLight('#ffd27a', 0, 90, 1.6);
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(3, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.2, 2.0) }));
+      // The ROM ki projectile (16x16 runtime capture) as a camera-facing card; glow sphere if absent.
+      const mesh = A.sprites.ki
+        ? new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshBasicMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, color: new THREE.Color(1.6, 1.6, 1.6) }))
+        : new THREE.Mesh(new THREE.SphereGeometry(3, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.2, 2.0) }));
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: '#ffcf6a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
       halo.scale.set(22, 22, 1);
       mesh.add(halo);
@@ -586,6 +589,12 @@ export class RemasterRenderer {
       if (s) {
         o.mesh.visible = true;
         o.mesh.position.set(s.x, 11, s.y + 8);
+        if (A.sprites.ki) {
+          const f = A.sprites.ki.frame(0, s.facing, game.kiImage(s));
+          const tex = this.hd && f.hdImg ? this.tex(f.hdImg, true) : this.tex(f.img);
+          if (o.mesh.material.map !== tex) { o.mesh.material.map = tex; o.mesh.material.needsUpdate = true; }
+          o.mesh.quaternion.copy(cam.quaternion);
+        }
         o.light.position.copy(o.mesh.position);
         o.light.intensity = 900;
         if (this.time % 2 === 0) this.sparks.emit(s.x, 11, s.y + 8, (Math.random() - 0.5) * 0.3, 0.1, (Math.random() - 0.5) * 0.3, 14, 1.6, 1.3, 0.5);

@@ -1,14 +1,16 @@
 // Review shots of the remaster view at fixed points of interest (no network beyond 127.0.0.1).
-// usage: node shots.mjs [--url http://127.0.0.1:8765/prototype/] [--out ../reviews/prototype-a]
+// usage: node prototype/shots.mjs [--url http://127.0.0.1:8765/prototype/] [--out DIR]   (default: <repo>/reviews/prototype-a)
 // For each point: remaster with GBA pixels and no depth cards (v1 look, widescreen), remaster with
 // the current A-track features, and the original view at the same simulation state.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const url = arg('--url', 'http://127.0.0.1:8765/prototype/');
-const out = resolve(arg('--out', '../reviews/prototype-a'));
+// Default is anchored to the repo (not the cwd) so franchise shots always land in ignored reviews/.
+const out = resolve(arg('--out', resolve(dirname(fileURLToPath(import.meta.url)), '../reviews/prototype-a')));
 mkdirSync(out, { recursive: true });
 
 // Player anchors (GBA world px): spawn, the BG2 cliff, the stump row, the east forest wall.
@@ -27,7 +29,7 @@ for (const [name, [x, y]] of Object.entries(POINTS)) {
     await G(([x, y, hd, cards, mode]) => {
       __game.pause(true); __game.reset();
       const g = __game.game; g.player.x = x; g.player.y = y;
-      for (const w of g.wolves) { w.x = -999; w.y = -999; }   // keep the frame about the scenery
+      for (const w of g.enemies) { w.x = -999; w.y = -999; }   // keep the frame about the scenery
       __game.setHd(hd);
       __game.remaster.setRelief?.(cards);
       __game.remaster.smooth = null;

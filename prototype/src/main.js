@@ -83,7 +83,7 @@ async function boot() {
   });
   layout();
 
-  const hud = { hp: $('#hp'), wolves: $('#wolves'), frame: $('#frame'), pos: $('#pos') };
+  const hud = { hp: $('#hp'), ep: $('#ep'), wolves: $('#wolves'), frame: $('#frame'), pos: $('#pos') };
   let defeated = 0;
   function stepOnce(inp) {
     game.step(inp);
@@ -91,7 +91,7 @@ async function boot() {
       pending.push({ ...ev });
       if (ev.type === 'hit') { /* counted on death below */ }
     }
-    for (const w of game.wolves) if (w.state === 'dying' && w.timer === 39) defeated++;
+    for (const w of game.enemies) if (w.state === 'dying' && w.timer === 39) defeated++;
   }
   function draw() {
     if (mode !== 'remaster') original.render(game);
@@ -99,6 +99,9 @@ async function boot() {
     pending.length = 0;
     const p = game.player;
     hud.hp.style.setProperty('--hp', p.hp / p.maxHp);
+    hud.hp.title = `HP ${p.hp}/${p.maxHp}`;
+    hud.ep.style.setProperty('--hp', p.ep / p.maxEp);
+    hud.ep.title = `EP ${p.ep}/${p.maxEp}`;
     hud.wolves.textContent = defeated;
     hud.frame.textContent = game.frame;
     hud.pos.textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
@@ -156,9 +159,10 @@ async function boot() {
       const p = game.player;
       return {
         frame: game.frame, mode, defeated,
-        player: { x: p.x, y: p.y, facing: p.facing, state: p.state, hp: p.hp, group: p.anim.group, frame: p.anim.frame },
+        player: { x: p.x, y: p.y, facing: p.facing, state: p.state, hp: p.hp, maxHp: p.maxHp, ep: p.ep, group: p.anim.group, frame: p.anim.frame },
         wolves: game.wolves.map(w => ({ x: Math.round(w.x), y: Math.round(w.y), state: w.state, hp: w.hp })),
-        projectiles: game.projectiles.length, camera: game.camera(),
+        snakes: game.snakes.map(w => ({ x: Math.round(w.x), y: Math.round(w.y), state: w.state, hp: w.hp })),
+        projectiles: game.projectiles.length, kiFrames: !!A.sprites.ki, camera: game.camera(),
       };
     },
   };

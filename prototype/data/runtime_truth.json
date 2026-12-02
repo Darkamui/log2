@@ -1,6 +1,12 @@
 {
   "_about": "Numeric facts measured in headless mGBA 0.10.5 (tools/mgba_probe) on ALFE rev 0, Z2A6 runtime variant 1. See docs/RUNTIME_Z2A6.md for commands. status: observed | inferred | placeholder.",
   "rom_sha256": "6e6c370c339ec9171cb1956adf837a0d342a197f78964882ef46c3086656ff75",
+  "evidence": {
+    "combat": "tools/measure_combat.py -> .build/a6/combat.json sha256 0e29a53c8aadf9c1f3437a9cb9f09c0d18e7d027c2877828050bbb8b3cff5b4f (state z2a6-wolves-visible sha256 2b8c75e6...0e26; byte-identical on rerun)",
+    "ki_projectile": "tools/extract_ki_projectile.py -> assets/original/runtime/ki_projectile/ki.json (state z2a6-free sha256 ffd8ed1b...827c)",
+    "enemy_ai": "third_party ALFE tools/dump_enemy_ai.py -> .build/a6/enemy_ai.txt",
+    "stat_table": "g_ScouterStatDatabase 0x086D56AC, 24-byte entries (wolf 17, snake 53)"
+  },
   "screen": { "width": 240, "height": 160, "fps": 59.7275, "status": "observed" },
   "camera": {
     "rule": "camera = BG0 scroll; exported layer PNGs are world coordinates; BGn hardware scroll = camera + 64n mod 512",
@@ -16,23 +22,59 @@
     "sprite": 57,
     "facing": ["down", "up", "left", "right"],
     "groups": { "idle": 0, "walk": 1, "hit": 3, "ki": 5, "attack": 6 },
+    "stats": { "hp": 85, "ep": 20, "STR": 3.0, "POW": 5.0, "END": 3.0, "status": "observed (g_PartyState characters[0] in the Z2A6 savestates)" },
     "walk": { "ticks_per_frame": 8, "frames": 4, "speed_px_per_frame": 1.25, "status": "observed (56 px / 46 frames, alternating 2/3 px per 2 frames)" },
-    "attack": { "ticks": [4, 4, 4, 4], "button": "A", "status": "observed" },
-    "ki": { "ticks": [8, 16], "button": "B", "status": "observed pose timing; projectile graphic not extracted (placeholder)" },
-    "hit": { "status": "inferred from group 3 'reaction pose' label; knockback ~0.75 px/frame observed while idle under wolf attack" },
+    "attack": { "ticks": [4, 4, 4, 4], "button": "A", "damage_vs_wolf": [5], "status": "observed (13 punches, all 5)" },
+    "ki": {
+      "ticks": [8, 16], "button": "B", "ep_cost": 2, "damage_vs_wolf": [8, 9],
+      "needs_ep": "no shot and no pose at 0 EP (observed); 1 EP never reached from 20",
+      "status": "observed (10 shots, all cost 2 EP; 7 hits 8-9)"
+    },
+    "ki_projectile": {
+      "sprite": "runtime OAM tile 712, 16x16 8bpp (sprites/ki.json)",
+      "spawn_frame_after_press": 9,
+      "speed_px_per_frame": 3,
+      "spawn_center_from_anchor": { "down": [8, 0], "up": [8, -7], "left": [6, -5], "right": [26, -5] },
+      "anim_ticks": 8, "anim_order": [0, 1, 2, 3, 2],
+      "despawn": "when the 16x16 box is fully outside the 240x160 view",
+      "on_block_hold_frames": 16,
+      "status": "observed (one shot per facing); anim order after image 2 seen once per facing; block hold from one downward shot (inferred general)"
+    },
+    "hit": {
+      "frames": 32, "invulnerable": "for the whole 32-frame reaction (+0x162 bit 15 cleared)",
+      "knockback_px_per_frame": 0.6,
+      "status": "observed duration (6 bites, all 32 frames); invulnerability inferred from the flag; knockback 11-21 px world over 32 frames, 0.6 = unobstructed maximum"
+    },
     "spawn_anchor": [280, 284]
   },
   "wolf": {
     "sprite": 146,
+    "stat_index": 17,
     "spawns": [[184, 360], [384, 328]],
     "groups": { "idle": 0, "walk": 1, "bite": 6 },
-    "walk": { "ticks_per_frame": 8, "speed_px_per_frame": 1.2, "status": "observed" },
-    "bite": { "ticks": [4, 4, 4, 4], "status": "observed" },
+    "walk": { "ticks_per_frame": 8, "speed_px_per_frame": 1.2, "status": "observed (= AI ChasePlayer speed 307/256)" },
+    "bite": { "ticks": [4, 4, 4, 4], "damage_vs_gohan": [13, 14], "status": "observed (13 x5, 14 x1; a final 6 was capped by remaining HP)" },
+    "ai": {
+      "spot_px": 80, "close_px": 48, "back_away_px": 32, "speed_chase": 1.0, "speed_attack_run": 1.2,
+      "status": "observed in ROM AI tree states 74-79 (distances are sqrt of distSq thresholds)"
+    },
     "cycle": {
       "sequence": ["idle", "approach", "bite", "retreat", "idle"],
       "retreat_px": 37, "retreat_frames": 36, "idle_frames": [20, 60],
       "status": "observed sequence; durations rounded from one 660-frame trace"
     },
-    "hp": { "value": 3, "status": "placeholder (stat 17 not decoded)" }
+    "hurt": { "frames": 32, "knockback_px_per_frame": 0.6, "status": "observed 32-frame KnockbackSlide (single hits); distance 13-20 px world" },
+    "hp": { "value": 65, "exp": 45, "status": "observed (stat 17 decoded; 13 punches of 5 kill)" }
+  },
+  "snake": {
+    "sprite": 118,
+    "stat_index": 53,
+    "spawns": [[160, 88], [384, 144]],
+    "groups": { "idle": 0, "walk": 1, "strike": 6 },
+    "colors": "green in game (remap applied); upstream PNG export shows purple and is wrong (observed 2026-12-01)",
+    "walk": { "ticks_per_frame": 8, "status": "observed (group 1, 8 ticks per frame)" },
+    "ai": { "spot_px": 72, "speed_chase": 0.7, "strike_rest_frames": 32, "status": "observed: ROM AI tree states 8-10 (chase 179/256 px/frame, Wait 30) and harness trace (idle 31-32 frames after each strike)" },
+    "strike": { "ticks": [4, 4, 4, 4], "damage_vs_gohan": [11, 12], "status": "observed (group 6 4x4 ticks; 7 strikes 11-12, a final 3 capped by HP)" },
+    "hp": { "value": 35, "exp": 13, "STR": 7, "status": "observed (stat 53 decoded)" }
   }
 }
