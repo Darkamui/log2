@@ -2,9 +2,9 @@
 
 Input  (ignored): .build/prototype/assets/ (from tools/build_prototype_assets.py)
 Output (ignored): .build/prototype/assets/hd/
-  ground_p{0,1}.png   BG3+BG2+BG0 composited per animated-tile phase, then upscaled
-  canopy_p{0,1}.png   BG1 per phase, upscaled
-  sprites/<name>/<file>.png   every staged frame, upscaled (descriptors unchanged)
+  maps/<name>/{ground,canopy,overlay}_pN.png   composited per animated-tile phase, then upscaled
+                          (canopy and overlay are cropped to the pixels they use; see "box" in hd.json)
+  maps/<name>/props/*.png, sprites/<name>/*.png, ui/*.png   every staged image, upscaled
   hd.json             scale factor, algorithm and input/output SHA-256
 
 MMPX only re-arranges existing pixels (tests/test_upscale.py), so every output color is a
@@ -26,8 +26,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from log2re import png  # noqa: E402
 from upscale_mmpx import upscale  # noqa: E402
 
-GROUND_ORDER = [3, 2, 0]   # back to front (observed draw order, BG1 drawn over OBJ)
-
 
 def load(path: Path) -> np.ndarray:
     w, h, px = png.decode(path.read_bytes())
@@ -41,19 +39,17 @@ def save(path: Path, rgba: np.ndarray, hashes: dict, root: Path) -> None:
     hashes[path.relative_to(root).as_posix()] = hashlib.sha256(data).hexdigest()
 
 
-def bake_phase(layer: np.ndarray, li: int, anim: dict, strip: np.ndarray) -> np.ndarray:
+def bake_phase(layer: np.ndarray, seq: dict, strip: np.ndarray, t: int = 8) -> np.ndarray:
     """Same as prototype/src/assets.js bakeLayerPhase: clear the cell, then draw the slot (flips honored)."""
     out = layer.copy()
-    t = anim["tile_size"]
-    for p in anim["placements"]:
-        if p["layer"] != li:
-            continue
+    for p in seq["placements"]:
         tile = strip[:, p["slot"] * t:(p["slot"] + 1) * t]
         if p["hflip"]:
             tile = tile[:, ::-1]
         if p["vflip"]:
             tile = tile[::-1]
-        out[p["y"]:p["y"] + t, p["x"]:p["x"] + t] = tile
+        cell = out[p["y"]:p["y"] + t, p["x"]:p["x"] + t]
+        cell[:] = tile[:cell.shape[0], :cell.shape[1]]
     return out
 
 
@@ -70,39 +66,90 @@ def over(dst: np.ndarray, src: np.ndarray) -> np.ndarray:
     return np.where(src[..., 3:4] > 0, src, dst)
 
 
+def cover_filler(ground: np.ndarray, canopy: np.ndarray, t: int = 8) -> np.ndarray:
+    """The ROM fills ground that the canopy always hides with one flat color. A perspective camera can look in
+    there, so such cells show the canopy tile instead (same rule: coverFiller in prototype/src/remaster.js)."""
+    out = ground.copy()
+    for y in range(0, ground.shape[0] - t + 1, t):
+        for x in range(0, ground.shape[1] - t + 1, t):
+            cell, top = ground[y:y + t, x:x + t], canopy[y:y + t, x:x + t]
+            if (top[..., 3] > 0).all() and (cell == cell[0, 0]).all():
+                out[y:y + t, x:x + t] = top
+    return out
+
+
+def bbox(frames: list[np.ndarray]) -> tuple[int, int, int, int] | None:
+    """Smallest (x, y, w, h) holding every opaque pixel of all frames, padded to 8 px cells."""
+    used = np.any([f[..., 3] > 0 for f in frames], axis=0)
+    if not used.any():
+        return None
+    ys, xs = np.where(used.any(axis=1))[0], np.where(used.any(axis=0))[0]
+    x0, y0 = int(xs[0]) & ~7, int(ys[0]) & ~7
+    x1, y1 = min(used.shape[1], (int(xs[-1]) | 7) + 1), min(used.shape[0], (int(ys[-1]) | 7) + 1)
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def build_map(name: str, root: Path, passes: int, inputs: dict, outputs: dict) -> dict:
+    mdir = root / "maps" / name
+    meta = json.loads((mdir / "map.json").read_text())
+    W, H = meta["width"], meta["height"]
+    layers = {i: load(mdir / f"layer{i}.png") for i in range(4)}
+    seqs = {q["layer"]: q for q in json.loads((mdir / "anim.json").read_text())["sequences"]}
+    for i in range(4):
+        inputs[f"maps/{name}/layer{i}.png"] = hashlib.sha256((mdir / f"layer{i}.png").read_bytes()).hexdigest()
+    result = {}
+    for plane, order in meta["planes"].items():
+        # At most one animated sequence per layer, and the slice has at most one per plane.
+        animated = [seqs[i] for i in order if i in seqs]
+        assert len(animated) <= 1, (name, plane)
+        frames = []
+        for ph in range(len(animated[0]["phases"]) if animated else 1):
+            img = np.zeros((H, W, 4), np.uint8)
+            for i in order:
+                layer = layers[i]
+                if i in seqs:
+                    layer = bake_phase(layer, seqs[i], load(mdir / seqs[i]["phases"][ph]))
+                img = over(img, fit(layer, W, H))
+            if plane == "ground":
+                img[..., 3] = 255
+                for i in meta["planes"]["canopy"]:
+                    img = cover_filler(img, fit(layers[i], W, H))
+            frames.append(img)
+        box = (0, 0, W, H) if plane == "ground" else bbox(frames)
+        if box is None:
+            continue
+        x, y, w, h = box
+        files = []
+        for ph, img in enumerate(frames):
+            f = root / "hd" / "maps" / name / f"{plane}_p{ph}.png"
+            save(f, upscale(img[y:y + h, x:x + w], passes), outputs, root)
+            files.append(f.name)
+        result[plane] = {"box": [x, y, w, h], "files": files,
+                         "layer": animated[0]["layer"] if animated else None}
+    for f in sorted((mdir / "props").glob("*.png")):
+        save(root / "hd" / "maps" / name / "props" / f.name, upscale(load(f), passes), outputs, root)
+    print(f"{name}: " + ", ".join(f"{k} x{len(v['files'])} {v['box'][2]}x{v['box'][3]}" for k, v in result.items()))
+    return result
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--assets", default=".build/prototype/assets")
     ap.add_argument("--passes", type=int, default=2)
     a = ap.parse_args()
     root = Path(a.assets)
-    hd = root / "hd"
-    anim = json.loads((root / "map/anim_tiles.json").read_text())
-    meta = json.loads((root / "map/map.json").read_text())
-    W, H = meta["width"], meta["height"]
-    layers = {i: load(root / f"map/layer{i}.png") for i in range(4)}
-    strips = [load(root / f"map/{f}") for f in anim["phases"]]
-    inputs = {f"map/layer{i}.png": hashlib.sha256((root / f"map/layer{i}.png").read_bytes()).hexdigest() for i in range(4)}
-    outputs: dict[str, str] = {}
-
-    for ph, strip in enumerate(strips):
-        baked = {i: fit(bake_phase(layers[i], i, anim, strip), W, H) for i in layers}
-        ground = np.zeros((H, W, 4), np.uint8)
-        for li in GROUND_ORDER:
-            ground = over(ground, baked[li])
-        ground[..., 3] = 255
-        save(hd / f"ground_p{ph}.png", upscale(ground, a.passes), outputs, root)
-        save(hd / f"canopy_p{ph}.png", upscale(baked[1], a.passes), outputs, root)
-        print(f"phase {ph}: ground and canopy upscaled")
-
+    inputs, outputs = {}, {}
+    maps = {p.parent.name: build_map(p.parent.name, root, a.passes, inputs, outputs)
+            for p in sorted((root / "maps").glob("*/map.json"))}
     for meta_path in sorted((root / "sprites").glob("*.json")):
         name = meta_path.stem
         for f in sorted((root / "sprites" / name).glob("*.png")):
-            save(hd / "sprites" / name / f.name, upscale(load(f), a.passes), outputs, root)
+            save(root / "hd" / "sprites" / name / f.name, upscale(load(f), a.passes), outputs, root)
         print(f"{name}: sprite frames upscaled")
-
-    (hd / "hd.json").write_text(json.dumps({
-        "scale": 2 ** a.passes, "algorithm": "MMPX (tools/upscale_mmpx.py)",
+    for f in sorted((root / "ui").glob("*.png")):
+        save(root / "hd" / "ui" / f.name, upscale(load(f), a.passes), outputs, root)
+    (root / "hd" / "hd.json").write_text(json.dumps({
+        "scale": 2 ** a.passes, "algorithm": "MMPX (tools/upscale_mmpx.py)", "maps": maps,
         "inputs_sha256": inputs, "outputs_sha256": outputs,
     }, indent=1))
     return 0

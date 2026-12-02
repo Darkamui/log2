@@ -1,5 +1,6 @@
 import { loadAll } from './assets.js';
-import { Game, Bitmask } from './game.js';
+import { World, STARTS } from './world.js';
+import { UiRenderer } from './ui.js';
 import { OriginalRenderer } from './original.js';
 import { RemasterRenderer } from './remaster.js';
 
@@ -8,14 +9,14 @@ const $ = s => document.querySelector(s);
 
 const KEYS = {
   up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
-  a: ['KeyZ', 'KeyJ', 'Space'], b: ['KeyX', 'KeyK'],
+  a: ['KeyZ', 'KeyJ', 'Space', 'Enter'], b: ['KeyX', 'KeyK'], l: ['KeyQ'], r: ['KeyE'],
 };
 
 class Input {
   constructor() {
     this.down = new Set();
     this.prev = { a: false, b: false };
-    this.override = null; // automation hook: {up, down, left, right, a, b}
+    this.override = null; // automation hook: {up, down, left, right, a, b, l, r}
     addEventListener('keydown', e => {
       if (Object.values(KEYS).flat().includes(e.code)) e.preventDefault();
       this.down.add(e.code);
@@ -46,15 +47,26 @@ async function boot() {
   }
   status.remove();
 
-  const make = () => new Game({ truth: A.truth, map: A.map, walk: new Bitmask(A.walk), shots: new Bitmask(A.shots) });
-  let game = make();
+  const params = new URLSearchParams(location.search);
+  let start = STARTS[params.get('start')] ? params.get('start') : 'arrival';
+  let world, defeated, pending = [];
+  function reset(name = start) {
+    start = name;
+    world = new World(A, start);
+    defeated = 0; pending = [];
+    $('#start').value = start;
+  }
+  for (const [k, s] of Object.entries(STARTS)) $('#start').add(new Option(s.label, k));
+  $('#start').addEventListener('change', e => { reset(e.target.value); e.target.blur(); });
+  reset();
   const input = new Input();
   const original = new OriginalRenderer($('#original'), A);
+  const originalUi = new UiRenderer($('#original'), A.ui);
   const remaster = new RemasterRenderer($('#remaster'), A);
+  const remasterUi = new UiRenderer($('#remaster-ui'), A.ui, { scale: 4, left: 22, hd: true });
   const stage = $('#stage');
   let mode = localStorage.getItem('log2-mode') || 'split';
   let paused = false;
-  const pending = [];
 
   function layout() {
     stage.dataset.mode = mode;
@@ -79,23 +91,30 @@ async function boot() {
     else if (e.code === 'Tab') { e.preventDefault(); setMode({ original: 'remaster', remaster: 'split', split: 'original' }[mode]); }
     else if (e.code === 'KeyH') setHd(!remaster.hd);
     else if (e.code === 'KeyP') paused = !paused;
-    else if (e.code === 'KeyR') { game = make(); }
+    else if (e.code === 'KeyR') reset();
   });
   layout();
 
-  const hud = { hp: $('#hp'), ep: $('#ep'), wolves: $('#wolves'), frame: $('#frame'), pos: $('#pos') };
-  let defeated = 0;
+  const hud = { hp: $('#hp'), ep: $('#ep'), wolves: $('#wolves'), frame: $('#frame'), pos: $('#pos'), map: $('#map') };
+  const toast = $('#toast');
+  let toastTimer;
+  function notify(text) {
+    toast.textContent = text;
+    toast.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('on'), 2600);
+  }
   function stepOnce(inp) {
-    game.step(inp);
-    for (const ev of game.events) {
-      pending.push({ ...ev });
-      if (ev.type === 'hit') { /* counted on death below */ }
-    }
-    for (const w of game.enemies) if (w.state === 'dying' && w.timer === 39) defeated++;
+    world.step(inp);
+    while (world.notices.length) notify(world.notices.shift());
+    if (!world.live) return;
+    for (const ev of world.game.events) pending.push({ ...ev });
+    for (const w of world.game.enemies) if (w.state === 'dying' && w.timer === 39) defeated++;
   }
   function draw() {
-    if (mode !== 'remaster') original.render(game);
-    if (mode !== 'original') remaster.render(game, pending);
+    const { game } = world;
+    if (mode !== 'remaster') { original.render(game); originalUi.render(world); }
+    if (mode !== 'original') { remaster.render(game, pending); remasterUi.clear(); remasterUi.render(world); }
     pending.length = 0;
     const p = game.player;
     hud.hp.style.setProperty('--hp', p.hp / p.maxHp);
@@ -103,7 +122,8 @@ async function boot() {
     hud.ep.style.setProperty('--hp', p.ep / p.maxEp);
     hud.ep.title = `EP ${p.ep}/${p.maxEp}`;
     hud.wolves.textContent = defeated;
-    hud.frame.textContent = game.frame;
+    hud.frame.textContent = world.frame;
+    hud.map.textContent = game.M.name.toUpperCase();
     hud.pos.textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
   }
 
@@ -118,16 +138,19 @@ async function boot() {
   }
   requestAnimationFrame(loop);
 
-  // Automation/verification surface (used by the Playwright checks in docs/PROTOTYPE.md).
+  // Automation/verification surface (verify.mjs, verify_story.mjs, shots.mjs, story_shots.mjs).
   window.__game = {
-    get game() { return game; },
+    get game() { return world.game; },
+    get world() { return world; },
+    assets: A,
     get mode() { return mode; },
     setMode,
     setHd,
     get remaster() { return remaster; },   // debug/review access (prototype/shots.mjs)
     get hd() { return remaster.hd; },
     pause(v = true) { paused = v; },
-    reset() { game = make(); defeated = 0; },
+    reset,
+    redraw: draw,
     hold(state) { input.override = state; },
     // Deterministic stepping independent of wall clock.
     step(n = 1, state = {}) {
@@ -139,14 +162,19 @@ async function boot() {
       return this.state();
     },
     // Diff the original renderer's background against an mGBA capture (BG-only, OBJ off).
-    async diffBackground(pngUrl, cx, cy) {
+    async diffBackground(pngUrl, cx, cy, mapName = 'z2a6') {
       const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = pngUrl; });
       const c = document.createElement('canvas'); c.width = 240; c.height = 160;
       const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
       const ref = g.getImageData(0, 0, 240, 160).data;
       const result = [];
-      for (let ph = 0; ph < A.phases.length; ph++) {
-        const got = original.renderBackground(cx, cy, ph);
+      const M = A.maps[mapName];
+      let combos = [{ 0: 0, 1: 0, 2: 0, 3: 0 }];
+      for (const li of Object.keys(M.seq)) {
+        combos = combos.flatMap(c => [...Array(M.phaseCount(li)).keys()].map(ph => ({ ...c, [li]: ph })));
+      }
+      for (const phases of combos) {
+        const got = original.renderBackground(M, cx, cy, phases);
         let bad = 0;
         for (let i = 0; i < ref.length; i += 4) {
           if (Math.abs(ref[i] - got[i]) > 8 || Math.abs(ref[i + 1] - got[i + 1]) > 8 || Math.abs(ref[i + 2] - got[i + 2]) > 8) bad++;
@@ -156,9 +184,11 @@ async function boot() {
       return result;
     },
     state() {
-      const p = game.player;
+      const { game, dialog: d } = world, p = game.player;
       return {
-        frame: game.frame, mode, defeated,
+        frame: game.frame, mode, defeated, start, map: game.M.name, flags: [...world.flags].sort((a, b) => a - b),
+        busy: !!world.job, black: world.black, banner: world.banner?.index ?? null,
+        dialog: d && { phase: d.phase, text: d.glyphs().map(c => c.ch).join(''), pages: d.pages, page: d.page, style: d.style, portrait: d.portrait, y: d.y, boxX: d.boxX, portraitX: d.portraitX },
         player: { x: p.x, y: p.y, facing: p.facing, state: p.state, hp: p.hp, maxHp: p.maxHp, ep: p.ep, group: p.anim.group, frame: p.anim.frame },
         wolves: game.wolves.map(w => ({ x: Math.round(w.x), y: Math.round(w.y), state: w.state, hp: w.hp })),
         snakes: game.snakes.map(w => ({ x: Math.round(w.x), y: Math.round(w.y), state: w.state, hp: w.hp })),

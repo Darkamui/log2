@@ -4,6 +4,8 @@ Status: **built and verified locally. Not approved.** The remaster look is a pro
 
 > Update 2026-12-01: Track A supersedes the placeholders and check counts below (wolf HP, ki graphic, hit timing are now measured; snakes added; 14 checks). See [TRACK_A_REPORT.md](TRACK_A_REPORT.md).
 
+> Update 2026-12-02: Track C adds dialogue, story scenes, door changes and four more maps. See [DIALOGUE_AND_SCENES.md](DIALOGUE_AND_SCENES.md).
+
 ## What it is
 
 A browser prototype of one scene: East District 439 (map 12, Z2A6), with child Gohan and two wolves. It has three view modes:

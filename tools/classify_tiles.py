@@ -1,7 +1,7 @@
 """Seed per-tile classes and ROM object ids for the Z2A6 remaster (plan step A3).
 
 Inputs (ignored, ROM-derived): assets/original/gate1b/map_012_v0/{map.json,layer*_tilemap.u16le.bin,collision.bin}
-                               .build/prototype/assets/map/layer{0..3}.png
+                               .build/prototype/assets/maps/z2a6/layer{0..3}.png
 Outputs (numbers only, committed):
   prototype/data/tile_classes_z2a6.tsv   one row per (layer, tile id): class, cell count, walkable share,
                                          class agreement, mean RGB, source (auto | manual)
@@ -163,7 +163,7 @@ def main() -> int:
         grid = raw[oy:oy + rows, ox:ox + cols] & 0x3FF
         grid = np.pad(grid, ((0, rows - grid.shape[0]), (0, cols - grid.shape[1])))
         tiles[li] = grid
-        opaque, rgb = cell_features(load_png(Path(a.assets) / f"map/layer{li}.png"), cols, rows)
+        opaque, rgb = cell_features(load_png(Path(a.assets) / f"maps/z2a6/layer{li}.png"), cols, rows)
         cls[li] = [[classify_cell(li, opaque[y, x], rgb[y, x], walk[y, x]) for x in range(cols)] for y in range(rows)]
         if li == 2:   # isolated overlay pieces (flowers, pebbles) are decoration, not terrain
             lab2 = label_components(opaque > 0)
@@ -254,7 +254,7 @@ def qa_overlay(path: Path, cls, lab, assets: Path, W, H, cols, rows) -> None:
             "trunk": (255, 0, 255), "canopy": (0, 255, 0), "water": (0, 0, 255), "deco": (255, 255, 255)}
     base = np.zeros((rows * TILE, cols * TILE, 3), np.float64)
     for li in (3, 2):
-        img = load_png(assets / f"map/layer{li}.png")[:rows * TILE, :cols * TILE]
+        img = load_png(assets / f"maps/z2a6/layer{li}.png")[:rows * TILE, :cols * TILE]
         a = img[..., 3:4] > 0
         base[:img.shape[0], :img.shape[1]] = np.where(a, img[..., :3], base[:img.shape[0], :img.shape[1]])
     for li in (3, 2, 1):

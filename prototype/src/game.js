@@ -5,7 +5,10 @@
 // projectile are harness-measured); values marked placeholder or inferred there are not ROM-proven.
 
 export const DIR = { DOWN: 0, UP: 1, LEFT: 2, RIGHT: 3 };
-const DIR_VEC = [[0, 1], [0, -1], [-1, 0], [1, 0]];
+export const DIR_VEC = [[0, 1], [0, -1], [-1, 0], [1, 0]];
+
+// Enemy stat record -> behaviour (docs/RUNTIME_Z2A6.md).
+const STAT_KIND = { 17: 'wolf', 53: 'snake' };
 
 // Foot probe relative to the anchor (16-px-wide body starts at the anchor x).
 const FOOT = { x0: 3, x1: 12, y: 5 };
@@ -13,6 +16,12 @@ const FOOT = { x0: 3, x1: 12, y: 5 };
 export class Bitmask {
   // 256x256 bits, one per 8x8 cell, word[8*ty + (tx>>5)] bit (tx & 31); set = open.
   constructor(buffer) { this.words = new Uint32Array(buffer); }
+  // Opens every cell touched by a pixel rectangle (upper bounds exclusive).
+  openRect(x1, y1, x2, y2) {
+    for (let ty = y1 >> 3; ty < Math.ceil(y2 / 8); ty++) {
+      for (let tx = x1 >> 3; tx < Math.ceil(x2 / 8); tx++) this.words[8 * ty + (tx >> 5)] |= 1 << (tx & 31);
+    }
+  }
   open(px, py) {
     const tx = Math.floor(px / 8), ty = Math.floor(py / 8);
     if (tx < 0 || ty < 0 || tx > 255 || ty > 255) return false;
@@ -53,21 +62,30 @@ class Anim {
 function roll(rng, values) { return values[Math.floor(rng() * values.length)]; }
 
 export class Game {
-  constructor({ truth, map, walk, shots, seed = 439 }) {
-    this.truth = truth; this.map = map; this.walk = walk; this.shots = shots;
+  // M: MapAsset. player: {x, y, facing, hp?, ep?}. The story layer (world.js) adds NPCs and animals.
+  constructor({ truth, M, player, seed = 439 }) {
+    this.truth = truth; this.M = M; this.map = M.meta;
+    this.walk = new Bitmask(M.walk.slice(0)); this.shots = new Bitmask(M.shots);
     this.rng = makeRng(seed);
     this.frame = 0;
     this.events = [];
     const g = truth.gohan;
     this.player = {
-      kind: 'gohan', x: g.spawn_anchor[0], y: g.spawn_anchor[1], facing: DIR.DOWN, anim: new Anim(),
-      state: 'idle', timer: 0, hp: g.stats.hp, maxHp: g.stats.hp, ep: g.stats.ep, maxEp: g.stats.ep,
+      kind: 'gohan', x: player.x, y: player.y, facing: player.facing ?? DIR.DOWN, anim: new Anim(),
+      state: 'idle', timer: 0, hp: player.hp ?? g.stats.hp, maxHp: g.stats.hp, ep: player.ep ?? g.stats.ep, maxEp: g.stats.ep,
       flash: 0, kx: 0, ky: 0, moving: false,
     };
-    this.wolves = truth.wolf.spawns.map(([x, y], i) => this.makeEnemy('wolf', x, y, i));
-    this.snakes = (truth.snake?.spawns || []).map(([x, y], i) => this.makeEnemy('snake', x, y, i));
+    const spawn = kind => M.scene.sprites.filter(s => s.type === 'enemy' && STAT_KIND[s.stat] === kind)
+      .map((s, i) => this.makeEnemy(kind, s.pos[0], s.pos[1], i));
+    this.wolves = spawn('wolf');
+    this.snakes = spawn('snake');
+    this.npcs = [];           // talkable or scripted characters
+    this.animals = [];        // ambient wanderers, no collision
+    this.hiddenProps = new Set();
+    this.cam = null;          // scripted camera: top-left of the 240x160 view
+    this.playerVisible = true;
+    this.clock = 0;           // drives the animated tiles; also runs while the story has control
     this.projectiles = [];
-    this.animPhase = 0;
   }
 
   get enemies() { return [...this.wolves, ...this.snakes]; }
@@ -80,14 +98,21 @@ export class Game {
     };
   }
 
-  canStand(x, y) {
-    return this.walk.open(x + FOOT.x0, y + FOOT.y) && this.walk.open(x + FOOT.x1, y + FOOT.y);
+  // Characters block each other (inferred), unless the mover already overlaps one.
+  onCharacter(x, y) {
+    return this.npcs.some(n => y + FOOT.y >= n.y - 8 && y + FOOT.y < n.y + 8
+      && x + FOOT.x1 >= n.x && x + FOOT.x0 < n.x + 16);
+  }
+
+  canStand(x, y, from = null) {
+    if (!this.walk.open(x + FOOT.x0, y + FOOT.y) || !this.walk.open(x + FOOT.x1, y + FOOT.y)) return false;
+    return !this.npcs.length || !this.onCharacter(x, y) || (from !== null && this.onCharacter(from.x, from.y));
   }
 
   tryMove(e, dx, dy) {
     let moved = false;
-    if (dx && this.canStand(e.x + dx, e.y)) { e.x += dx; moved = true; }
-    if (dy && this.canStand(e.x, e.y + dy)) { e.y += dy; moved = true; }
+    if (dx && this.canStand(e.x + dx, e.y, e)) { e.x += dx; moved = true; }
+    if (dy && this.canStand(e.x, e.y + dy, e)) { e.y += dy; moved = true; }
     return moved;
   }
 
@@ -95,12 +120,64 @@ export class Game {
   step(input) {
     this.frame++;
     this.events.length = 0;
-    const ft = this.truth.animated_tiles.frames_per_phase;
-    this.animPhase = Math.floor(this.frame / ft) % this.truth.animated_tiles.phases;
+    this.tick();
     this.stepPlayer(input);
     for (const w of this.wolves) this.stepWolf(w);
     for (const s of this.snakes) this.stepSnake(s);
+    for (const n of this.animals) this.stepAnimal(n);
     this.stepProjectiles();
+  }
+
+  // What keeps moving while dialogue or a story script has control: animated tiles and NPC blinking.
+  tick() {
+    this.clock++;
+    for (const n of this.npcs) if (!n.scripted) n.anim.step();
+  }
+
+  // Frozen frame: no input, no enemies; events of the last live frame must not be replayed.
+  freeze() {
+    this.events.length = 0;
+    this.tick();
+  }
+
+  addCharacter(sprite, x, y, extra = {}) {
+    this.nextId = (this.nextId ?? 0) + 1;
+    const n = {
+      kind: `s${String(sprite).padStart(3, '0')}`, sprite, id: `-${this.nextId}`, x, y, facing: DIR.DOWN,
+      anim: new Anim(), alpha: 1, flash: 0, state: 'npc', ...extra,
+    };
+    this.rest(n);
+    if (n.animal) { n.home = [x, y]; n.leg = 0; n.pause = 10 + Math.floor(this.rng() * 40); }
+    (n.animal ? this.animals : this.npcs).push(n);
+    return n;
+  }
+
+  // Standing pose. NPCs blink: idle frame 1 for about 12 frames (observed; the interval is a placeholder).
+  rest(e) {
+    e.scripted = false;
+    if (e === this.player) { e.state = 'idle'; e.anim.set(this.truth.gohan.groups.idle, [8]); return; }
+    e.anim = new Anim();
+    e.anim.ticks = [90 + Math.floor(this.rng() * 120), 12];
+  }
+
+  // Ambient animals: straight 24-px legs at 0.75 px/frame with pauses of 6-50 frames (observed on
+  // sprites 120 and 25). Which way they turn is random in the ROM too, so only the style is reproduced.
+  stepAnimal(n) {
+    n.anim.step();
+    const [vx, vy] = DIR_VEC[n.facing];
+    if (n.leg > 0) {
+      n.x += vx * 0.75; n.y += vy * 0.75;
+      if (--n.leg === 0) { n.pause = this.rng() < 0.5 ? 1 : 6 + Math.floor(this.rng() * 44); if (n.pause > 1) this.rest(n); }
+      return;
+    }
+    if (--n.pause > 0) return;
+    if (this.rng() < 0.5) n.facing = Math.floor(this.rng() * 4);
+    const [dx, dy] = DIR_VEC[n.facing];
+    const near = Math.abs(n.x + dx * 24 - n.home[0]) <= 72 && Math.abs(n.y + dy * 24 - n.home[1]) <= 72;
+    const clear = n.flies || [8, 16, 24].every(k => this.walk.open(n.x + dx * k + 8, n.y + dy * k + 4));
+    if (!near || !clear) { n.facing = Math.floor(this.rng() * 4); n.pause = 6; this.rest(n); return; }
+    n.leg = 32;
+    if (n.anim.group !== 1) n.anim.set(1, [8, 8, 8, 8]);
   }
 
   stepPlayer(inp) {
@@ -341,16 +418,25 @@ export class Game {
     s.anim.step();
   }
 
+  // Centre of the view: the player, or the scripted camera.
+  focus() {
+    return this.cam ? [this.cam.x + 120, this.cam.y + 80] : [this.player.x + 8, this.player.y];
+  }
+
   camera(viewW = 240, viewH = 160) {
-    const p = this.player;
-    const cx = Math.min(Math.max(p.x + 8 - viewW / 2, 0), this.map.width - viewW);
-    const cy = Math.min(Math.max(p.y - viewH / 2, 0), this.map.height - viewH);
+    const [fx, fy] = this.focus();
+    const cx = Math.max(0, Math.min(fx - viewW / 2, this.map.width - viewW));
+    const cy = Math.max(0, Math.min(fy - viewH / 2, this.map.height - viewH));
     return [Math.round(cx), Math.round(cy)];
   }
 
+  // Props (doors, rocks, signs) still standing, drawn with the sprites.
+  props() { return this.M.props.filter(p => !this.hiddenProps.has(p.index)); }
+
   // Sprites in draw order (back to front by anchor y), for both renderers.
   actors() {
-    const list = [this.player, ...this.enemies.filter(w => w.state !== 'dead')];
+    const list = [...this.enemies.filter(w => w.state !== 'dead'), ...this.npcs, ...this.animals];
+    if (this.playerVisible) list.push(this.player);
     return list.sort((a, b) => a.y - b.y);
   }
 }

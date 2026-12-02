@@ -57,6 +57,22 @@ nav button.on { color: var(--bg); background: var(--accent); border-color: var(-
 .gba canvas { image-rendering: pixelated; }
 #remaster-wrap canvas { aspect-ratio: 16 / 9; width: min(100cqw, 177.78cqh); }  /* QoL widescreen */
 
+#remaster-wrap { display: grid; place-content: center; }
+#remaster-wrap canvas { grid-area: 1 / 1; }                /* the overlay sits exactly on the scene */
+#remaster-wrap #remaster-ui { position: relative; box-shadow: none; pointer-events: none; }
+
+.start { color: var(--dim); margin-left: auto; }
+.start select {
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  padding: 6px 8px; border-radius: 6px; font: inherit;
+}
+#toast {
+  position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); margin: 0; z-index: 2;
+  padding: 8px 14px; border-radius: 6px; background: #000c; color: var(--ink);
+  opacity: 0; transition: opacity .25s; pointer-events: none;
+}
+#toast.on { opacity: 1; }
+
 #status {
   position: absolute; inset: 0; margin: auto; height: fit-content; text-align: center; color: var(--dim);
 }
