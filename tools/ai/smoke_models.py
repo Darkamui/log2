@@ -97,7 +97,8 @@ def cmd_figure(args) -> dict:
     return {"image": str(out.relative_to(ROOT)), "sha256": sha256(out)}
 
 
-def cmd_triposr(args) -> dict:
+def triposr_import():
+    """Import TripoSR from the pinned checkout with the B0 shims; returns (TSR, resize_foreground, to_gradio_3d_orientation)."""
     import numpy as np
     import torch
 
@@ -132,7 +133,15 @@ def cmd_triposr(args) -> dict:
     tsr_image.hf_hub_download = functools.partial(hf_hub_download, revision=DINO_REV)
     from tsr.system import TSR
     from tsr.utils import resize_foreground, to_gradio_3d_orientation
+    return TSR, resize_foreground, to_gradio_3d_orientation
+
+
+def cmd_triposr(args) -> dict:
+    import numpy as np
+    import torch
     from PIL import Image
+
+    TSR, resize_foreground, to_gradio_3d_orientation = triposr_import()
 
     fig = OUT / "figure.png"
     if not fig.exists():

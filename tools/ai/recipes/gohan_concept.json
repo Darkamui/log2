@@ -1,0 +1,50 @@
+{
+ "_about": "B2 concept recipe for Gohan (sprite 57). Identity reference: ROM dialogue portrait 60 (display row 3 -> sprite 57 -> portrait 60). r5 (owner asked for more rounds after r3): edit rounds from the best r4 heads (edit_s4_seed2, tq_hair_seed9) toward the portrait's wide-open eyes, calm brows and long thin bangs, plus a front view for a head-on comparison with the portrait. No new costume elements.",
+ "name": "r5",
+ "character": "gohan",
+ "views": {
+  "face": "portrait:60",
+  "front": "g00_down_f0",
+  "r4a": "image:reviews/v2/gohan/concept/r4/edit_s4_seed2.png",
+  "r4b": "image:reviews/v2/gohan/concept/r4/tq_hair_seed9.png"
+ },
+ "ref_canvas": 768,
+ "size": [
+  768,
+  1024
+ ],
+ "steps": 4,
+ "seeds": [
+  1,
+  2,
+  3,
+  4
+ ],
+ "jobs": [
+  {
+   "id": "face_r4a",
+   "refs": [
+    "r4a",
+    "face"
+   ],
+   "prompt": "Edit the first image. Keep the body, pose, angle, white shirt, green dungarees with straps and yellow buttons, shoes, colours, background and cel-shaded 3D anime style exactly the same. Change only the face and bangs so they match kid Gohan's portrait in the second image: much bigger, rounder, wide-open eyes with large white areas, thick black outlines and small grey pupils; eyebrows raised in a calm, curious expression, not frowning; a small friendly smile; three long thin pointed locks of bangs falling from the top of the head down to between the eyes, with forehead skin showing between the locks; large rounded ears sticking out. Keep the big rounded black hair mass with soft spikes and the long hair behind the shoulders."
+  },
+  {
+   "id": "face_r4b",
+   "refs": [
+    "r4b",
+    "face"
+   ],
+   "prompt": "Edit the first image. Keep the body, pose, angle, white shirt, green dungarees with straps and yellow buttons, shoes, colours, background and cel-shaded 3D anime style exactly the same. Change only the face and bangs so they match kid Gohan's portrait in the second image: much bigger, rounder, wide-open eyes with large white areas, thick black outlines and small grey pupils; eyebrows raised in a calm, curious expression, not frowning; a small friendly smile; three long thin pointed locks of bangs falling from the top of the head down to between the eyes, with forehead skin showing between the locks; large rounded ears sticking out. Keep the big rounded black hair mass with soft spikes and the long hair behind the shoulders."
+  },
+  {
+   "id": "front_r4a",
+   "refs": [
+    "r4a",
+    "face",
+    "front"
+   ],
+   "prompt": "Show the same character as the first image from the front: full body, facing the viewer directly, neutral standing pose with arms slightly away from the body. Keep his costume, colours, chibi proportions and cel-shaded 3D anime style exactly the same. His face must match kid Gohan's portrait in the second image, which is also seen from the front: big round wide-open eyes with large white areas, thick black outlines and small grey pupils, raised eyebrows in a calm expression, a small friendly smile, three long thin pointed locks of bangs falling to between the eyes, large rounded ears sticking out on both sides, a big rounded black hair mass with soft spikes, wider than the head. The third image is his in-game sprite from the front. Plain light grey background, soft even lighting."
+  }
+ ]
+}

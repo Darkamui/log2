@@ -161,6 +161,22 @@ if (args[2] == "inventory") {
     foreach (var (name, address) in new[] { ("obj_palette", game.OBJPaletteOffset), ("bg_palette", game.BGPaletteOffset) })
         File.WriteAllBytes(Path.Combine(output, name + ".rgb555le.bin"), rom.ReadBytesAt(address, 512));
     Console.WriteLine($"Map {index} variation {variation}, Z{entry.Zone}A{entry.Area}: {size.Width}x{size.Height}, {entities.Count} entities; unsupported={rendered.hasUnsupportedLayer}");
+} else if (args[2] == "portrait") {
+    // Dialogue portrait: Portrait_Table 0x083EC9D4 (115 pointers) -> JCALG1 -> 64x64 8bpp; palette 0x081DA6C8.
+    // Table and palette addresses come from DBZKit DialogPreview.cs (Character_GetPortraitResource decompile).
+    const int table = 0x3EC9D4, entries = 115, palette = 0x1DA6C8;
+    int index = int.Parse(args[3]);
+    if (index < 0 || index >= entries) throw new ArgumentOutOfRangeException("index");
+    int resource = (int)(BitConverter.ToUInt32(bytes, table + index * 4) & 0xffffff);
+    byte[] decoded = JCALG1.Decompress(rom, resource);
+    string folder = Path.Combine(output, "portraits");
+    Directory.CreateDirectory(folder);
+    File.WriteAllBytes(Path.Combine(folder, $"portrait_{index:D3}.8bpp.bin"), decoded);
+    File.WriteAllBytes(Path.Combine(folder, "portrait_palette.rgb555le.bin"), rom.ReadBytesAt(palette, 512));
+    Json($"portraits/portrait_{index:D3}.json", new { index, table_address = 0x08000000 + table, resource_address = resource,
+        resource_header_hex = Convert.ToHexString(rom.ReadBytesAt(resource, 8)), decoded_length = decoded.Length,
+        width = 64, height = 64, layout = "8bpp linear, row-major (as DialogPreview GBA.Render8bpp)", palette_address = 0x08000000 + palette });
+    Console.WriteLine($"Portrait {index}: resource 0x{resource:X6}, {decoded.Length} bytes");
 } else throw new ArgumentException("Unknown operation");
 if (Hash(File.ReadAllBytes(args[0])) != expected) throw new IOException("Source ROM changed");
 Console.WriteLine("Source SHA-256 unchanged");
