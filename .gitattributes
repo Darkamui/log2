@@ -1,0 +1,2 @@
+# Checksum manifests must keep LF endings, or sha256sum -c reads "" into file names.
+*.sha256 text eol=lf

@@ -1,0 +1,25 @@
+# B0 local-model venv (.build/venv-ai, Python 3.11). Lock/sync commands: docs/MODEL_AUDIT.md, section Reproduce.
+# torch comes from the PyTorch cu130 index (Blackwell sm_120 needs CUDA >= 12.8 builds).
+torch==2.14.1
+diffusers==0.37.1
+transformers==4.57.3
+accelerate
+safetensors
+huggingface_hub
+# Runtime deps for TripoSR (einops, omegaconf, trimesh, scikit-image for the marching-cubes shim) and klein (bitsandbytes).
+# peft, jaxtyping, typeguard and pymeshlab came from the rejected TripoSG; unused now, kept so the B0 lock stays as measured. Prune at the next re-lock.
+einops
+opencv-python-headless
+trimesh
+omegaconf
+scikit-image
+scipy
+numpy<2.3
+peft
+jaxtyping
+typeguard
+pymeshlab
+pillow
+tqdm
+# 8-bit / 4-bit weight loading so FLUX.2-klein fits 8 GB without driver spill (MIT)
+bitsandbytes

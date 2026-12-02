@@ -1,0 +1,17 @@
+; B0 smoke project: proves the portable Godot build renders on this GPU (no game assets).
+config_version=5
+
+[application]
+
+config/name="log2 B0 smoke"
+config/features=PackedStringArray("4.7", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/vsync/vsync_mode=0
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
