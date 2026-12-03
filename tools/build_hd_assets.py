@@ -29,6 +29,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from log2re import png  # noqa: E402
 from upscale_mmpx import upscale  # noqa: E402
 
+# The hand-checked set. Every other map and character gets its pictures from tools/build_story_art.py.
+MAPS = ("z2a1", "z2a20", "z2a21", "z2a6", "z2a7")
+SPRITES = ("gohan", "ki", "s025", "s033", "s060", "s062", "s076", "s120", "snake", "wolf")
+
 
 def load(path: Path) -> np.ndarray:
     w, h, px = png.decode(path.read_bytes())
@@ -176,9 +180,11 @@ def main() -> int:
     root = Path(a.assets)
     inputs, outputs = {}, {}
     maps = {p.parent.name: build_map(p.parent.name, root, a.passes, inputs, outputs)
-            for p in sorted((root / "maps").glob("*/map.json"))}
+            for p in sorted((root / "maps").glob("*/map.json")) if p.parent.name in MAPS}
     for meta_path in sorted((root / "sprites").glob("*.json")):
         name = meta_path.stem
+        if name not in SPRITES:
+            continue
         for f in sorted((root / "sprites" / name).glob("*.png")):
             save(root / "hd" / "sprites" / name / f.name, upscale(load(f), a.passes), outputs, root)
         print(f"{name}: sprite frames upscaled")

@@ -296,12 +296,12 @@ WAYS = {"A": way_a, "B": way_b, "V": way_v}
 def sources() -> dict[str, tuple[np.ndarray, np.ndarray | None]]:
     """hd/ path -> (RGBA art at original size, picture that lies below it or None)."""
     out = {}
-    for mdir in sorted((ASSETS / "maps").iterdir()):
+    for mdir in (ASSETS / "maps" / m for m in hd.MAPS):
         for rel, img, below in hd.map_planes(mdir.name, ASSETS):
             out[rel] = (img, below)
         for f in sorted((mdir / "props").glob("*.png")):
             out[f"maps/{mdir.name}/props/{f.name}"] = (hd.load(f), None)
-    for d in sorted((ASSETS / "sprites").iterdir()):
+    for d in (ASSETS / "sprites" / n for n in hd.SPRITES):
         if d.is_dir():
             for f in sorted(d.glob("*.png")):
                 out[f"sprites/{d.name}/{f.name}"] = (hd.load(f), None)

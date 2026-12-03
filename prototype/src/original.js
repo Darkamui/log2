@@ -34,7 +34,7 @@ export class OriginalRenderer {
       if (blend) sprites(this.mask);
     }
     for (const li of planes.canopy) g.drawImage(M.layer(li, phases[li]), -cx, -cy);
-    if (blend) this.blend(M, cx, cy, phases);
+    if (blend && planes.overlay.length) this.blend(M, cx, cy, phases);
   }
 
   // GBA alpha blend of BG0: min(31, (a*EVA + b*EVB) >> 4) per 5-bit channel, only over second-target layers.

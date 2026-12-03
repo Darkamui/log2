@@ -60,7 +60,7 @@ check('songs: loop points inside the file, no jump at the loop, no clipping', fi
 // ---- which music -----------------------------------------------------------------------------------
 const music = await page.evaluate(async () => {
   const { World } = await import('./src/world.js'), A = __game.assets;
-  const at = (map, ...flags) => { const w = new World(A, 'free', { modern: true }); w.flags = new Set(flags); w.enter(map, { x: 100, y: 100, facing: 0 }); return w.music; };
+  const at = (map, ...flags) => { const w = new World(A, 'free', { modern: true }); w.state.flags = new Set(flags); w.enter(map, { x: 100, y: 100, facing: 0 }); return w.music; };
   return { z2a6: at('z2a6'), z2a7: at('z2a7'), z2a20: at('z2a20'), z2a21: at('z2a21'), village: at('z2a1'), village68: at('z2a1', 68), village6869: at('z2a1', 68, 69), village196: at('z2a1', 68, 196) };
 });
 check('music per map', same(music, { z2a6: 30, z2a7: 30, z2a20: 10, z2a21: 10, village: 30, village68: 25, village6869: 30, village196: 18 }), music);
@@ -69,7 +69,7 @@ const door = await page.evaluate(async () => {
   const { World } = await import('./src/world.js'), { MAPS } = await import('./src/assets.js'), A = __game.assets, res = [];
   for (const [map, m] of Object.entries(A.maps)) {
     for (const def of [...m.scene.triggers, ...(m.scene.variant_maps[0]?.doors ?? [])]) {
-      const to = MAPS[`${def.zone}:${def.area}`];
+      const to = [A.mapName(def.zone, def.area)].find(m => MAPS.includes(m));
       if ((def.type !== 'door' && def.type !== 'edge') || !to) continue;
       const w = new World(A, 'free', { modern: true });
       w.enter(map, { x: def.rect[0], y: def.rect[1], facing: def.facing });
@@ -156,7 +156,7 @@ check('walking is silent', fight.walk.length === 0, fight.walk);
 check('bite', only(fight.bite, swing, impact), fight.bite);
 
 await page.evaluate(() => { __game.pause(false); __game.reset('free'); __game.soundLog.length = 0; });
-const press = async key => { await page.keyboard.press(key, { delay: 60 }); await page.waitForTimeout(250); };
+const press = async key => { await page.keyboard.press(key, { delay: 150 }); await page.waitForTimeout(300); };
 await press('Escape');
 await press('ArrowDown');
 const ducked = await page.evaluate(() => __game.sound.ducked);

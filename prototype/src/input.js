@@ -43,12 +43,13 @@ export class Input {
 
   // {up.., a, b, pause, aPressed, bPressed, pressed: {key: true}}
   sample() {
-    const s = {}, pad = this.pad();
+    const s = {}, pad = this.pad(), again = new Set();       // again: let go and pressed anew since the last sample
     for (const [k, codes] of Object.entries(KEYS)) s[k] = codes.some(c => this.down.has(c) || this.tapped.has(c)) || !!pad?.[k];
+    for (const [k, codes] of Object.entries(KEYS)) if (codes.some(c => this.tapped.has(c))) again.add(k);
     this.tapped.clear();
     if (this.override) Object.assign(s, this.override);
     const pressed = {};
-    for (const k of Object.keys(KEYS)) if (s[k] && !this.prev[k]) pressed[k] = true;
+    for (const k of Object.keys(KEYS)) if (s[k] && (!this.prev[k] || again.has(k))) pressed[k] = true;
     this.prev = { ...s };
     return Object.assign(s, { pressed, aPressed: !!pressed.a, bPressed: !!pressed.b });
   }

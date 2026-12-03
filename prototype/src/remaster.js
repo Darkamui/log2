@@ -5,6 +5,7 @@
 // Draw order is the GBA's: ground, sprites by y, canopy, overlay. No depth test is needed.
 // All colour maths runs on the stored (display) values, like the GBA blending it reproduces.
 import * as THREE from 'three';
+import { PlaneArt, decodeArt, effectMaterial } from './plane_art.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -63,14 +64,32 @@ function artTexture(image, smooth, anisotropy = 1) {
 }
 
 // Layers composited back to front, cropped to a box.
-function composite(M, layers, [x, y, w, h], phase, opaque) {
+function composite(M, layers, [x, y, w, h], phases, opaque) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingEnabled = false;
   if (opaque) { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); }
-  for (const li of layers) g.drawImage(M.layer(li, M.seq[li] ? phase : 0), -x, -y);
+  for (const li of layers) {
+    const l = M.layer(li, phases[li] ?? 0);
+    if (opaque && M.meta.blend?.layers?.includes(li)) blendOver(g, l, x, y, M.meta.blend);
+    else g.drawImage(l, -x, -y);
+  }
   return c;
+}
+
+// A see-through layer of the ground (water over its bed): the GBA's blend, on its 32 steps per colour.
+function blendOver(g, layer, x, y, { eva, evb }) {
+  const { width: w, height: h } = g.canvas, frame = g.getImageData(0, 0, w, h), d = frame.data;
+  const s = layer.getContext('2d').getImageData(x, y, w, h).data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (!s[i + 3]) continue;
+    for (let c = i; c < i + 3; c++) {
+      const v = Math.min(31, ((s[c] >> 3) * eva + (d[c] >> 3) * evb) >> 4);
+      d[c] = v << 3 | v >> 2;
+    }
+  }
+  g.putImageData(frame, 0, 0);
 }
 
 // Tileable soft noise for the cloud shadows (fixed seed: the same picture on every run).
@@ -317,17 +336,21 @@ export class RemasterRenderer {
   buildView(M) {
     const W = M.meta.width, H = M.meta.height;
     const v = { M, W, H, group: new THREE.Group(), planes: {}, shafts: [], phase: {} };
+    const behind = M.effects.some(f => !f.front);
     for (const [name, layers] of Object.entries(M.meta.planes)) {
       if (!layers.length || (M.hd && !M.hd[name])) continue;
-      const hd = M.hd?.[name];
+      const hd = M.hd?.[name], own = name.match(/^(under|over)(\d)/);
       v.planes[name] = {
-        name, layers, animated: layers.find(li => M.seq[li]), box: hd?.box ?? [0, 0, W, H], hdImages: hd?.images, tex: {},
+        name, layers, animated: layers.filter(li => M.seq[li]), box: hd?.box ?? [0, 0, W, H], hdImages: hd?.images, tex: {},
+        kind: own ? (M.meta.blend?.layers.includes(layers[0]) ? 'overlay' : own[1] === 'under' ? 'ground' : 'canopy') : name,
+        order: own ? (own[1] === 'under' ? ORDER.ground + 0.5 : ORDER.canopy + 0.5) : ORDER[name],
+        opaque: name === 'ground' && !behind,
       };
     }
     for (const plane of Object.values(v.planes)) {
       const [x, y, w, h] = plane.box;
-      if (plane.name === 'ground') plane.mat = this.artMaterial({ black: M.indoor });
-      else if (plane.name === 'canopy') {
+      if (plane.kind === 'ground') plane.mat = this.artMaterial({ black: M.indoor });
+      else if (plane.kind === 'canopy') {
         plane.mat = this.artMaterial({ hole: true, black: M.indoor, wind: M.indoor ? null : { box: plane.box, still: STILL[M.name] ?? [] } });
       } else {
         // BG0 over everything, exactly as the GBA blends it: top * EVA/16 + below * EVB/16 (light or smoke).
@@ -335,11 +358,17 @@ export class RemasterRenderer {
         plane.mat = new THREE.MeshBasicMaterial({ ...PREMULTIPLIED, opacity: 1 - evb / 16 });
         plane.gain = eva / 16;
       }
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2).translate(x + w / 2, 0, y + h / 2), plane.mat);
-      mesh.receiveShadow = plane.name === 'ground';
-      mesh.renderOrder = ORDER[plane.name];
+      const mesh = plane.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2).translate(x + w / 2, 0, y + h / 2), plane.mat);
+      mesh.receiveShadow = plane.kind === 'ground';
+      mesh.renderOrder = plane.order;
       v.group.add(mesh);
     }
+    v.effects = M.effects.map(f => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2).translate(W / 2, 0, H / 2), effectMaterial(M.meta.blend, f.blended));
+      mesh.renderOrder = f.front ? ORDER.overlay + 0.5 - f.layer / 10 : f.blended ? ORDER.ground + 0.6 : -1 - f.layer / 10;
+      v.group.add(mesh);
+      return { ...f, mesh, tex: {} };
+    });
     // Does the canopy cover a point? (raw GBA pixels, first animation phase)
     v.covered = (x, y) => M.meta.planes.canopy.some(li => {
       const l = M.pixels(li, 0), px = Math.round(x), py = Math.round(y);
@@ -377,15 +406,56 @@ export class RemasterRenderer {
 
   planeTexture(v, plane, phase) {
     const hd = this.hd && !!plane.hdImages, key = `${hd}:${phase}`;
+    if (!plane.tex[key] && Object.keys(plane.tex).length > 24) {
+      for (const t of Object.values(plane.tex)) t.dispose();
+      plane.tex = {};
+    }
     return plane.tex[key] ??= hd
-      ? artTexture(plane.hdImages[phase], true, 4)
-      : artTexture(composite(v.M, plane.layers, plane.box, phase, plane.name === 'ground'), false);
+      ? artTexture(plane.hdImages[phase || 0], true, 4)
+      : artTexture(composite(v.M, plane.layers, plane.box, Object.fromEntries(plane.animated.map((li, i) => [li, +phase.split(',')[i]])), plane.opaque), false);
+  }
+
+  // HD picture of a plane from the story art, once its files are decoded.
+  storyArt(v, plane) {
+    const { M } = v, art = M.story?.planes[plane.name];
+    if (!this.hd || !art) return null;
+    if (!plane.art && M.story.bitmaps) plane.art = new PlaneArt(this.renderer, M, art);
+    if (!plane.art) this.prepare(M);
+    return plane.art;
+  }
+
+  // Are the HD pictures of a map decoded (or not needed)?
+  prepared(M) { return !this.hd || !M.story || !!M.story.bitmaps || Object.values(this.views.get(M.name)?.planes ?? {}).some(p => p.art); }
+  prepare(M) {
+    if (this.prepared(M)) return Promise.resolve();
+    return M.story.decoding ??= Promise.all(Object.entries(M.story.blobs).map(async ([f, b]) => [f, await decodeArt(b)]))
+      .then(list => { M.story.bitmaps = Object.fromEntries(list); M.story.decoding = null; });
+  }
+  // The pictures are on the graphics card: let go of them.
+  release(M) {
+    for (const b of Object.values(M.story?.bitmaps ?? {})) b.close();
+    if (M.story) M.story.bitmaps = null;
+  }
+
+  // Forgets a map's objects and pictures.
+  drop(name) {
+    const v = this.views.get(name);
+    if (!v || v === this.view) return;
+    this.views.delete(name);
+    this.release(v.M);
+    const textures = o => { for (const t of Object.values(o.tex)) t.dispose(); };
+    for (const p of Object.values(v.planes)) { p.art?.dispose(); textures(p); p.mesh.geometry.dispose(); p.mat.dispose(); }
+    for (const e of v.effects) { textures(e); e.mesh.geometry.dispose(); e.mesh.material.dispose(); }
+    for (const { mesh } of v.props) mesh.material.dispose();
   }
 
   setMap(M) {
     if (this.view) this.scene.remove(this.view.group);
     if (!this.views.has(M.name)) this.views.set(M.name, this.buildView(M));
     this.view = this.views.get(M.name);
+    this.views.delete(M.name); this.views.set(M.name, this.view);     // most recent last
+    const story = [...this.views.values()].filter(v => v.M.story);
+    for (const v of story.slice(0, -3)) this.drop(v.M.name);
     this.view.phase = {};
     this.scene.add(this.view.group);
     this.smooth = null;
@@ -629,11 +699,25 @@ export class RemasterRenderer {
     this.sun.target.position.copy(t);
 
     for (const plane of Object.values(view.planes)) {
-      const ph = plane.animated === undefined ? 0 : view.M.phaseAt(plane.animated, game.clock);
+      plane.mesh.visible = !plane.layers.every(li => game.layersOff?.has(li));
+      const art = this.storyArt(view, plane);
+      const ph = art ? 'art' : plane.animated.map(li => view.M.phaseAt(li, game.clock)).join();
+      art?.update(game.clock);
       if (view.phase[plane.name] === ph) continue;
       view.phase[plane.name] = ph;
       if (!plane.mat.map) plane.mat.needsUpdate = true;
-      plane.mat.map = this.planeTexture(view, plane, ph);
+      plane.mat.map = art ? art.texture : this.planeTexture(view, plane, ph);
+    }
+    for (const e of view.effects) {
+      e.mesh.visible = !game.layersOff?.has(e.layer);
+      const hd = this.hd && !!e.hdImg, u = e.mesh.material.uniforms;
+      if (!e.tex[hd]) {
+        e.tex[hd] = artTexture(hd ? e.hdImg : e.img, hd, 4);
+        e.tex[hd].wrapS = e.tex[hd].wrapT = THREE.RepeatWrapping;
+      }
+      u.map.value = e.tex[hd];
+      const x0 = t.x - this.viewW / 2 / this.zoom, y0 = t.z - this.viewH / 2 / this.zoom;
+      u.at.value.set(x0 * (e.follow[0] - 1) + game.clock * e.speed[0], y0 * (e.follow[1] - 1) + game.clock * e.speed[1]);
     }
     for (const { prop, mesh } of view.props) {
       mesh.visible = !game.hiddenProps.has(prop.index);
@@ -651,7 +735,8 @@ export class RemasterRenderer {
     for (const e of game.actors()) {
       const m = this.actorMesh(e), [ex, ey] = this.at(e);
       seen.add(m);
-      const f = A.sprites[e.kind].frame(e.anim.group, e.facing, e.anim.frame);
+      const f = A.sprites[e.kind]?.frame(e.anim.group, e.facing, e.anim.frame);
+      if (!f) continue;
       const mat = m.mesh.material;
       this.setTexture(m.mesh, f.img, f.hdImg);
       // Frame bottom edge = ground contact line; flyers hang above their anchor instead.
@@ -720,5 +805,6 @@ export class RemasterRenderer {
     for (let i = 0; i < ticks; i++) { this.sparks.update(-0.05); this.dust.update(0.004); }
     if (this.pollen.points.visible) this.updatePollen(t.x, t.z, frames);
     this.composer.render();
+    if (view.M.story?.bitmaps && this.hd && Object.keys(view.M.story.planes).every(n => !view.planes[n] || view.planes[n].art)) this.release(view.M);
   }
 }

@@ -1,4 +1,4 @@
-import { loadAll } from './assets.js';
+import { loadAll, MAPS } from './assets.js';
 import { World, STARTS } from './world.js';
 import { Speech } from './speech.js';
 import { SpeechView } from './speech_view.js';
@@ -27,6 +27,8 @@ async function boot() {
   let A;
   try {
     A = await loadAll();
+    A.keep = new Set(MAPS);
+    await Promise.all([A.sprite('gohan'), ...[...A.keep].map(m => A.need(m))]);
   } catch (err) {
     status.textContent = `Assets missing: ${err.message}. Run python tools/build_prototype_assets.py first.`;
     status.classList.add('error');
@@ -40,6 +42,9 @@ async function boot() {
   const input = new Input();
   const original = new OriginalRenderer($('#original'), A);
   const remaster = new RemasterRenderer($('#remaster'), A);
+  A.onDrop = M => remaster.drop(M.name);
+  A.viewReady = M => remaster.prepared(M);
+  A.prepare = M => remaster.prepare(M);
   const classicUi = dev && [new UiRenderer($('#original'), A.ui), new UiRenderer($('#remaster-ui'), A.ui, { scale: 4, left: 22, hd: true })];
   const stage = $('#stage'), view = $('#view'), ui = $('#ui');
   const hud = dev ? null : new Hud(ui, A, (x, y) => remaster.toScreen(x, y));

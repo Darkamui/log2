@@ -24,6 +24,10 @@ MAP_TABLE, MAP_COUNT, MAP_STRIDE = 0x08409368, 0x147, 0x38
 # Handler addresses as stored in the records.
 H_DIALOG, H_SCRIPT, H_DOOR, H_EDGE, H_SAVE = 0x0800D7E1, 0x0800C2C3, 0x0800C233, 0x0800D9C3, 0x08010AC7
 H_NPC, H_ENEMY = 0x0800B711, 0x0800E77F
+# What a defeated enemy does (its action record's first word), and what characters do all day (behaviour records).
+DEFEAT = {0x0801069B: "script", 0x080106B3: "dialog"}
+BEHAVIOUR = {0x08010099: "wait", 0x0800CB0F: "face", 0x0800CFDD: "wanderSolid", 0x0800D061: "wander", 0x0800D0AF: "wanderEnemy",
+             0x0800D0FD: "wanderTable", 0x0800D00F: "wanderRect", 0x0800D5FF: "walkTo", 0x0800D625: "walkToAnimated"}
 # Trigger record +4: what makes it fire (DBZKit TriggerActivations, traced there in IDA).
 ACTIVATION = {0x0800D765: "touch_once", 0x0800D8EB: "step_in", 0x0800D839: "press_a",
               0x0800D87F: "press_a_up", 0x0800D883: "press_a_down", 0x0800D88F: "press_a_left", 0x0800D889: "press_a_right",
@@ -313,6 +317,45 @@ def trigger(rom: Rom, p: int, names) -> dict:
     return t
 
 
+def behaviours(rom: Rom, a: int) -> list[list]:
+    """{u32 count, pointers}: a list that runs round and round. Each record: create function, then its numbers."""
+    out = []
+    for k in range(min(rom.u32(a), 64)):
+        p = rom.u32(a + 4 + 4 * k)
+        if not rom.ok(p, 12):
+            continue
+        name = BEHAVIOUR.get(rom.u32(p), hex(rom.u32(p)))
+        w = rom.u32(p + 4)
+        if name == "face":
+            out.append([name, w >> 16 & 0xFF, w & 0xFFFF])                    # facing, ticks
+        elif name.startswith("walkTo"):
+            out.append([name, rom.u16(p + 4), rom.u16(p + 6), rom.u32(p + 8)])   # x, y, speed
+        elif name == "wanderRect":
+            out.append([name, w, [rom.s16(p + 8 + 2 * i) for i in range(4)]])
+        else:
+            out.append([name, w])
+    return out
+
+
+def defeat_action(rom: Rom, a: int, names) -> dict | None:
+    if not rom.ok(a, 8):
+        return None
+    kind, p = DEFEAT.get(rom.u32(a)), rom.u32(a + 4)
+    if kind == "script" and rom.ok(p):
+        return {"script": disasm(rom, p, names)}
+    if kind == "dialog" and rom.ok(p):
+        return {"dialog": dialog_table(rom, p, names)}
+    return None
+
+
+def level_gates(rom: Rom, a: int, count: int) -> list[dict]:
+    """8-byte records: the numbers drawn on a level gate. What opens it is the item with the same number."""
+    if not rom.ok(a):
+        return []
+    return [{"pos": [rom.s16(p), rom.s16(p + 2)], "prop": rom.u8(p + 4), "style": rom.u8(p + 5), "level": rom.u8(p + 6), "character": rom.u8(p + 7)}
+            for p in (a + 8 * k for k in range(count))]
+
+
 def find_map(rom: Rom, zone: int, area: int) -> tuple[int, int]:
     for i in range(MAP_COUNT):
         e = MAP_TABLE + i * MAP_STRIDE
@@ -326,7 +369,7 @@ def scene(rom: Rom, zone: int, area: int, names) -> dict:
     nv, nt, ns, ni, no, ng = (rom.u8(e + k) for k in (2, 3, 4, 5, 6, 7))
     tp, sp, ip, op = (rom.u32(e + k) for k in (0x10, 0x14, 0x18, 0x1C))
     d = {"map_index": i, "zone": zone, "area": area, "variants": nv, "flags": hex(rom.u32(e + 8)),
-         "map_name_index": rom.u32(e + 12), "music_id": rom.u32(e + 0x24), "record": hex(e), "level_gates": ng}
+         "map_name_index": rom.u32(e + 12), "music_id": rom.u32(e + 0x24), "record": hex(e), "level_gates": level_gates(rom, rom.u32(e + 0x20), ng)}
     if rom.ok(d["music_id"]):                                  # a script that picks the song
         d["music"] = disasm(rom, d["music_id"], names)
     for off, key in ((0x28, "variation_script"), (0x30, "entry_script"), (0x34, "exit_script")):
@@ -346,12 +389,13 @@ def scene(rom: Rom, zone: int, area: int, names) -> dict:
         s = {"rom": hex(r), "handler": hex(h), "condition": condition(rom, rom.u32(r + 4), names),
              "bytes": rom.b[r - BASE:r - BASE + 32].hex()}
         if h == H_ENEMY:
-            s.update(type="enemy", stat=rom.u32(r + 8), pos=[rom.s16(r + 12), rom.s16(r + 14)], sprite=rom.u32(r + 16))
+            s.update(type="enemy", stat=rom.u32(r + 8), pos=[rom.s16(r + 12), rom.s16(r + 14)], sprite=rom.u32(r + 16),
+                     defeat=defeat_action(rom, rom.u32(r + 20), names), behaviours=behaviours(rom, r + 24))
         elif h == H_NPC:
             s.update(type="npc", pos=[rom.s16(r + 8), rom.s16(r + 10)], sprite=rom.u32(r + 16),
-                     dialog=maybe_dialog(rom, rom.u32(r + 12), names))
+                     dialog=maybe_dialog(rom, rom.u32(r + 12), names), behaviours=behaviours(rom, r + 20))
         else:
-            s.update(type="character", pos=[rom.s16(r + 8), rom.s16(r + 10)], sprite=rom.u32(r + 12))
+            s.update(type="character", pos=[rom.s16(r + 8), rom.s16(r + 10)], sprite=rom.u32(r + 12), behaviours=behaviours(rom, r + 16))
         d["sprites"].append(s)
     d["items"] = []
     for k in range(ni):

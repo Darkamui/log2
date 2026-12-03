@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT))
 import extract_scene as es  # noqa: E402
 import extract_ui as ui  # noqa: E402
 from build_hd_assets import cover_filler  # noqa: E402
-from build_prototype_assets import blend_config, planes  # noqa: E402
+from log2re import png  # noqa: E402
+from build_prototype_assets import blend_config, planes, sheet, switched_layers  # noqa: E402
 
 
 def stream(bits: str) -> bytes:
@@ -82,14 +83,44 @@ class Ui(unittest.TestCase):
         self.assertEqual(ui.to_rgba(b"\0\1", [(9, 9, 9), (1, 2, 3)]), bytes([0, 0, 0, 0, 1, 2, 3, 255]))
 
 
+class Records(unittest.TestCase):
+    def rom(self, *parts):
+        b = bytearray(0x400)
+        for at, words in parts:
+            struct.pack_into(f"<{len(words)}I", b, at, *words)
+        return es.Rom(bytes(b))
+
+    def test_behaviours(self):
+        rom = self.rom((0x10, (2, es.BASE + 0x40, es.BASE + 0x60)), (0x40, (0x0800CB0F, 0x00020040)),
+                       (0x60, (0x0800D5FF, 0x00300010, 64)))
+        self.assertEqual(es.behaviours(rom, es.BASE + 0x10), [["face", 2, 0x40], ["walkTo", 0x10, 0x30, 64]])
+
+    def test_a_sheet_holds_every_frame_once(self):
+        frames = [{"file": "a", "w": 2, "h": 1}, {"file": "b", "w": 1, "h": 2}]
+        px = {"a": b"" * 8, "b": b"" * 8}
+        w, h, out = png.decode(sheet(frames, px))
+        self.assertEqual((w, h), (1024, 2))
+        for f in frames:
+            for y in range(f["h"]):
+                o = ((f["sy"] + y) * w + f["sx"]) * 4
+                self.assertEqual(out[o:o + 4 * f["w"]], px[f["file"]][:4 * f["w"]])
+
+
 class Layers(unittest.TestCase):
     def test_planes_split_around_the_sprites(self):
         layers = [{"index": i, "priority": p} for i, p in enumerate([2, 1, 3, 3])]
         self.assertEqual(planes(layers, None), {"ground": [3, 2], "canopy": [0, 1], "overlay": []})
-        self.assertEqual(planes(layers, {"eva": 8}), {"ground": [3, 2], "canopy": [1], "overlay": [0]})
+        self.assertEqual(planes(layers, {"eva": 8, "layers": [0]}), {"ground": [3, 2], "canopy": [1], "overlay": [0]})
+
+    def test_switched_layers_get_their_own_plane(self):
+        layers = [{"index": i, "priority": p} for i, p in enumerate([2, 1, 3, 3])]
+        self.assertEqual(planes(layers, None, {3, 1}), {"ground": [2], "canopy": [0], "overlay": [], "under3": [3], "over1": [1]})
+        self.assertEqual(planes(layers, {"layers": [0]}, {0, 1}), {"ground": [3, 2], "canopy": [1], "overlay": [0]})
+        script = [[0, "push", 1], [4, "call", 24], [8, "push", 3], [12, "call", 31]]
+        self.assertEqual(switched_layers({"a": [{"script": script}]}), {1})
 
     def test_blend_config(self):
-        self.assertEqual(blend_config(0x0C084041), {"bldcnt": 0x4041, "eva": 8, "evb": 12})
+        self.assertEqual(blend_config(0x0C084041), {"bldcnt": 0x4041, "eva": 8, "evb": 12, "layers": [0]})
         self.assertIsNone(blend_config(0))
 
     def test_hidden_flat_ground_shows_the_canopy(self):

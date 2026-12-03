@@ -1,7 +1,7 @@
 // Story layer: which map is loaded, story flags, triggers, dialogue, cutscene scripts and warps.
 // Everything it plays is read from the staged scene.json files (ROM tables and bytecode); this file only
 // knows how the ROM runs them. Observed vs inferred behaviour: docs/DIALOGUE_AND_SCENES.md.
-import { MAPS } from './assets.js';
+import { spriteKey } from './assets.js';
 import { Game, DIR, DIR_VEC } from './game.js';
 import { DialogBox, Banner } from './dialog.js';
 import { Speech } from './speech.js';
@@ -87,6 +87,7 @@ export class World {
   enter(name, player) {
     this.mapId = name;
     const M = this.A.maps[name];
+    this.A.used(name);
     this.state.visited.add(M.scene.map_index);
     player.hero = this.state.hero;
     this.game = new Game({ truth: this.A.truth, M, player, view: this.modern ? VIEW : undefined });
@@ -97,12 +98,12 @@ export class World {
     };
     this.camReturn = false;
     for (const s of M.scene.sprites) {
-      const sprite = this.A.sprites[`s${String(s.sprite).padStart(3, '0')}`];
+      const sprite = this.A.sprites[spriteKey(s.sprite)];
       if (s.type === 'enemy' || !sprite || !this.test(s.condition)) continue;
       if (s.type === 'npc') this.game.addCharacter(s.sprite, s.pos[0], s.pos[1], { dialog: s.dialog });
       else this.game.addCharacter(s.sprite, s.pos[0], s.pos[1], { animal: true, flies: s.sprite === 25 });
     }
-    const defs = [...M.scene.triggers, ...(M.scene.variant_maps[0]?.doors ?? [])];
+    const defs = [...M.scene.triggers, ...(M.scene.variant_maps[M.scene.variant]?.doors ?? [])];
     this.triggers = defs.map(def => ({ def, enabled: false, fired: false, inside: false }));
     this.music = M.scene.music ? runNow(M.scene.music, this.host) : M.scene.music_id;
     if (M.scene.entry_script) runNow(M.scene.entry_script, this.host);
@@ -161,7 +162,10 @@ export class World {
     this.instant = true;
     this.input = {};
     let n = 0;
-    while (!this.job.next().done) if (++n > SKIP_GUARD) throw new Error('scene did not end');
+    while (!this.job.next().done) {
+      if (this.loading) { yield; continue; }
+      if (++n > SKIP_GUARD) throw new Error('scene did not end');
+    }
     this.instant = false;
     this.dialog = null;
     this.game.cam = null;
@@ -239,7 +243,7 @@ export class World {
       if (!now || !t.enabled || t.fired) continue;
       if (def.type === 'door' || def.type === 'edge') {
         if (!input[KEY[def.facing]]) { t.inside = false; continue; }
-        const target = MAPS[`${def.zone}:${def.area}`];
+        const target = this.layout(def.zone, def.area);
         if (target) job = this.warp(def, target);
         else if (entered) this.notice('That way leads outside this prototype.');
       } else if (def.activation === 'touch_once' || (ENTRY_HOLD[def.activation] && input[ENTRY_HOLD[def.activation]])) {
@@ -335,11 +339,30 @@ export class World {
       p0.anim.step();
       if (t < T.swap) yield;
     }
+    yield* this.load(target);
     this.enter(target, { ...to, facing: def.facing });
     this.game.playerVisible = false;
     for (let t = T.swap; t < T.show; t++) yield;
     this.game.playerVisible = true;
     yield* this.fadeIn(true);
+  }
+
+  // Which layout of a place the story asks for now (the ROM's own script decides, when there are two).
+  layout(zone, area) {
+    const first = this.A.mapName(zone, area), pick = first && this.A.index[first].pick;
+    return pick ? this.A.mapName(zone, area, runNow(pick, this.host) ?? 1) : first;
+  }
+
+  // Waits until a map is loaded.
+  *load(name) {
+    if (this.A.ready(name)) return;
+    this.A.need(name).catch(() => {});
+    this.loading = name;
+    while (!this.A.ready(name)) {
+      if (this.A.failed[name]) throw new Error(this.A.failed[name]);
+      yield;
+    }
+    this.loading = null;
   }
 
   *fadeIn(walk) {
