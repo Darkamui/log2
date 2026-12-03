@@ -6,6 +6,8 @@ Way A  smart smoothing, plain code, no AI:
          3. coherence-enhancing shock filter: turns stair steps into smooth lines along the drawn direction,
          4. back-projection: pulls the result towards the original until it shrinks back to nearly the same picture.
 Way B  trained upscaler, local: RealESRGAN_x4plus_anime_6B (BSD-3-Clause), then the same back-projection.
+Way V  traced shapes, plain code, no AI (Track F, characters and props): every colour area becomes a smooth shape with a
+         clean edge; detail that got lost (eyes, buttons) is put back; then soft colour steps and a little shading. 8x.
 Way C  guided repaint of STILL pictures with FLUX.2-klein-4B (local). Another script writes it, this tool checks it.
 
 Transparent pixels take the nearest drawn colour before filtering. The outline (alpha) is the MMPX outline with its
@@ -14,10 +16,11 @@ stair steps softened.
 The limits below were set before any result was looked at. A result that misses one is thrown out.
 
 Inputs  (ignored): .build/prototype/assets/ ; outputs (ignored): .build/prototype/art/<way>/ in the hd/ layout.
-usage: .build/venv-ai/Scripts/python -I tools/enhance_art.py build A|B [--only GLOB ...]
-       .build/venv-ai/Scripts/python -I tools/enhance_art.py check A|B|C
+usage: .build/venv-ai/Scripts/python -I tools/enhance_art.py build A|B|V [--only GLOB ...]
+       .build/venv-ai/Scripts/python -I tools/enhance_art.py check A|B|C|V
        .build/venv-ai/Scripts/python -I tools/enhance_art.py final
-"final" writes the owner's picks (D057) to art/final/: way C where it exists and is inside the limits, else way A.
+"final" writes the owner's picks (D057) to art/final/: way C where it exists and is inside the limits, else way V
+(D068), else way A.
 """
 from __future__ import annotations
 
@@ -161,6 +164,55 @@ def way_a(rgba: np.ndarray) -> np.ndarray:
     return np.dstack([(out + 0.5).astype(np.uint8), soft_alpha(rgba)])
 
 
+SV = 8                                            # way V scale
+
+
+def trace(rgba: np.ndarray, size: float = 0.5, rounds: int = 3, gain: float = 0.6) -> tuple[np.ndarray, np.ndarray]:
+    """Smooth colour areas at 2*SV: each colour spreads a little and the strongest one wins a place. Then areas that
+    cover too little of their original pixels are made stronger. Returns (RGB, alpha 0..1), nothing but original colours."""
+    f, k = 4, 2 * SV // 4
+    cols, lo = np.unique(np.where(rgba[..., 3:4] > 0, rgba, 0).reshape(-1, 4), axis=0, return_inverse=True)
+    lo = lo.reshape(rgba.shape[:2])
+    key = {tuple(c): i for i, c in enumerate(cols)}
+    mm = upscale(cols[lo].astype(np.uint8), 2)
+    big = np.array([key[tuple(c)] for c in mm.reshape(-1, 4)]).reshape(mm.shape[:2])
+    dim = (big.shape[1] * k, big.shape[0] * k)
+
+    def large(img):
+        return cv2.resize(img.astype(np.float32), dim, interpolation=cv2.INTER_CUBIC)
+
+    score = np.stack([large(cv2.GaussianBlur((big == i).astype(np.float32), (0, 0), size * f)) for i in range(len(cols))])
+    for _ in range(rounds):
+        won = score.argmax(0)
+        for i in range(len(cols)):
+            miss = (lo == i) - cv2.resize((won == i).astype(np.float32), lo.shape[::-1], interpolation=cv2.INTER_AREA)
+            score[i] += gain * large(np.sign(miss) * np.maximum(np.abs(miss) - 0.22, 0))
+    c = cols[score.argmax(0)].astype(np.float32)
+    return c[..., :3], c[..., 3:4] / 255
+
+
+def way_v(rgba: np.ndarray, soft: float = 0.3, shade: float = 0.35) -> np.ndarray:
+    pad, unit = 4, 2 * SV
+    rgb, a = trace(np.pad(rgba, ((pad, pad), (pad, pad), (0, 0))))
+    near = cv2.GaussianBlur(np.dstack([rgb * a, a]), (0, 0), soft * unit)
+    near = near[..., :3] / np.maximum(near[..., 3:], 1e-3)
+    keep = np.clip(1 - np.abs(near - rgb).max(2, keepdims=True) / 60, 0, 1)    # strong lines stay sharp
+    x = rgb * (1 - keep) + near * keep
+    body = cv2.GaussianBlur(a, (0, 0), 1.1 * unit)                              # light from the top left
+    light = (cv2.Sobel(body, cv2.CV_32F, 0, 1) * 0.8 + cv2.Sobel(body, cv2.CV_32F, 1, 0) * 0.5) * unit / 6
+    light = np.clip(light, -1, 1)[..., None] * shade
+    x = np.where(light > 0, x + (255 - x) * light * 0.5 * np.sqrt(x / 255), x * (1 + light))
+    pm = np.dstack([x * a, a])
+    h, w = pm.shape[:2]
+    pm = pm.reshape(h // 2, 2, w // 2, 2, 4).mean((1, 3))[pad * SV:-pad * SV, pad * SV:-pad * SV]
+    col, al = pm[..., :3] / np.maximum(pm[..., 3:], 1e-4), pm[..., 3]
+    # Transparent pixels take the nearest drawn colour, so that no dark rim shows when the picture is scaled.
+    _, (iy, ix) = ndimage.distance_transform_edt(al < 0.5, return_indices=True)
+    if (al >= 0.5).any():
+        col = np.where(al[..., None] > 0.5, col, col[iy, ix])
+    return np.dstack([col, al * 255]).round().clip(0, 255).astype(np.uint8)
+
+
 _net = None
 
 
@@ -238,7 +290,7 @@ def way_b(rgba: np.ndarray) -> np.ndarray:
     return np.dstack([(out + 0.5).astype(np.uint8), soft_alpha(rgba)])
 
 
-WAYS = {"A": way_a, "B": way_b}
+WAYS = {"A": way_a, "B": way_b, "V": way_v}
 
 
 def sources() -> dict[str, tuple[np.ndarray, np.ndarray | None]]:
@@ -253,6 +305,8 @@ def sources() -> dict[str, tuple[np.ndarray, np.ndarray | None]]:
         if d.is_dir():
             for f in sorted(d.glob("*.png")):
                 out[f"sprites/{d.name}/{f.name}"] = (hd.load(f), None)
+    for f in sorted((ASSETS / "items").glob("*.png")):
+        out[f"items/{f.name}"] = (hd.load(f), None)
     for f in sorted((ASSETS / "ui").glob("portrait_*.png")):
         out[f"ui/{f.name}"] = (hd.load(f), None)
     return out
@@ -304,6 +358,13 @@ def visible(rel: str, rgba: np.ndarray) -> np.ndarray:
     return seen
 
 
+def load4(path: Path, rgba: np.ndarray) -> np.ndarray:
+    """A result at 4x: way V pictures are 8x and are averaged down."""
+    img = hd.load(path)
+    n = img.shape[0] // (rgba.shape[0] * S)
+    return img if n == 1 else cv2.resize(img, (img.shape[1] // n, img.shape[0] // n), interpolation=cv2.INTER_AREA)
+
+
 def measure(rgba: np.ndarray, out: np.ndarray, seen: np.ndarray) -> dict:
     solid, a = rgba[..., 3] > 0, out[..., 3].astype(np.float32) / 255
     alpha = shrink(np.dstack([a] * 3))[..., 0] > 0.5
@@ -321,7 +382,8 @@ def measure(rgba: np.ndarray, out: np.ndarray, seen: np.ndarray) -> dict:
 
 def stability(way: str) -> float | None:
     """Gohan's frames: where a 9x9 original neighbourhood is the same in two frames, the result must be too."""
-    frames = [(hd.load(ASSETS / "sprites/gohan" / f.name), hd.load(f)) for f in sorted((ART / way / "sprites/gohan").glob("*.png"))]
+    frames = [(img, load4(f, img)) for f in sorted((ART / way / "sprites/gohan").glob("*.png"))
+              for img in [hd.load(ASSETS / "sprites/gohan" / f.name)]]
     diffs = []
     for (a, x), (b, y) in zip(frames, frames[1:]):
         if a.shape != b.shape:
@@ -338,7 +400,7 @@ def check(way: str, patterns) -> None:
     for rel, (rgba, _) in selected(patterns).items():
         f = ART / way / rel
         if f.exists() and (rgba[..., 3] > 0).any():
-            rows[rel] = measure(rgba, hd.load(f), visible(rel, rgba))
+            rows[rel] = measure(rgba, load4(f, rgba), visible(rel, rgba))
     bad = {}
     for rel, m in rows.items():
         miss = [k for k in ("color_mean", "color_p99") if m[k] > LIMITS[k]] + [k for k in ("outline_f1", "alpha_iou") if m[k] < LIMITS[k]]
@@ -376,11 +438,14 @@ def keep_patterns(rel: str, rgba: np.ndarray, below: np.ndarray | None, out: np.
 def final() -> None:
     outside = set(json.loads((ART / "C/check.json").read_text())["outside"])
     bad_a = json.loads((ART / "A/check.json").read_text())["outside"]
+    bad_v = json.loads((ART / "V/check.json").read_text())["outside"] if (ART / "V/check.json").exists() else {}
     target, hashes, ways = ART / "final", {}, {}
     if target.exists():
         shutil.rmtree(target)                              # generated output of this action only
     for rel, (rgba, below) in sources().items():
         way = "C" if (ART / "C" / rel).exists() and rel not in outside else "A"
+        if way == "A" and rel not in bad_v and (ART / "V" / rel).exists():
+            way = "V"
         if way == "A" and (rel in bad_a or not (ART / "A" / rel).exists()):
             ways["MMPX"] = ways.get("MMPX", 0) + 1
             continue                                       # build_hd_assets.py falls back to MMPX
@@ -395,7 +460,7 @@ def final() -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=["build", "check", "final"])
-    ap.add_argument("way", nargs="?", default="A", choices=["A", "B", "C"])
+    ap.add_argument("way", nargs="?", default="A", choices=["A", "B", "C", "V"])
     ap.add_argument("--only", nargs="*", default=TEST)
     a = ap.parse_args()
     if a.action == "final":

@@ -10,8 +10,14 @@ export const DIR_VEC = [[0, 1], [0, -1], [-1, 0], [1, 0]];
 // Enemy stat record -> behaviour (docs/RUNTIME_Z2A6.md).
 const STAT_KIND = { 17: 'wolf', 53: 'snake' };
 
-// Foot probe relative to the anchor (16-px-wide body starts at the anchor x).
+// Foot probe of enemies, relative to the anchor (16-px-wide body starts at the anchor x): a guess.
 const FOOT = { x0: 3, x1: 12, y: 5 };
+// The player's wall body, anchor to anchor + (16, 8), upper bounds exclusive (measured against walls and rocks).
+const BODY = { w: 16, h: 8 };
+const SLIDE = 5;                                  // how far a blocked step looks sideways for a way round a corner (ours)
+const ROCK_HANDLER = 0x800f9a3;
+const PUNCH_X = 14, PUNCH_Y = 10, PUNCH_SLACK = 5; // where a punch lands on a rock: matches the measured reach
+const HOP = 22;                                   // frames a dropped item takes to land (ours)
 
 export class Bitmask {
   // 256x256 bits, one per 8x8 cell, word[8*ty + (tx>>5)] bit (tx & 31); set = open.
@@ -63,9 +69,10 @@ function roll(rng, values) { return values[Math.floor(rng() * values.length)]; }
 
 export class Game {
   // M: MapAsset. player: {x, y, facing, hp?, ep?}. The story layer (world.js) adds NPCs and animals.
-  constructor({ truth, M, player, seed = 439 }) {
+  constructor({ truth, M, player, seed = 439, view = [240, 160] }) {
+    this.view = view;                               // ki shots end outside this much of the map
     this.truth = truth; this.M = M; this.map = M.meta;
-    this.walk = new Bitmask(M.walk.slice(0)); this.shots = new Bitmask(M.shots);
+    this.walk = new Bitmask(M.walk.slice(0)); this.shots = new Bitmask(M.shots.slice(0));
     this.rng = makeRng(seed);
     this.frame = 0;
     this.events = [];
@@ -86,6 +93,14 @@ export class Game {
     this.playerVisible = true;
     this.clock = 0;           // drives the animated tiles; also runs while the story has control
     this.projectiles = [];
+    // Breakable rocks: their sprite's lower half blocks. They hold items until they break.
+    this.rocks = (M.scene.items ?? []).filter(i => Number(i.handler) === ROCK_HANDLER).map(item => {
+      const prop = M.props.find(p => p.index === item.item_index);
+      return prop && { item, prop: prop.index, x: prop.x, y: prop.y + prop.h / 2, w: prop.w, h: prop.h / 2, hits: item.count };
+    }).filter(Boolean);
+    this.drops = [];                                // items lying on the ground
+    this.canBreak = () => true;                     // set by the story layer, which also fills a broken rock
+    this.onBreak = () => {};
   }
 
   get enemies() { return [...this.wolves, ...this.snakes]; }
@@ -104,8 +119,23 @@ export class Game {
       && x + FOOT.x1 >= n.x && x + FOOT.x0 < n.x + 16);
   }
 
+  // Is a pixel rectangle (upper bounds exclusive) clear of rocks, and for a whole body also of walls?
+  clearOfRocks(x1, y1, x2, y2) { return !this.rocks.some(r => x2 > r.x && x1 < r.x + r.w && y2 > r.y && y1 < r.y + r.h); }
+
+  bodyFree(x, y) {
+    const x2 = x + BODY.w, y2 = y + BODY.h;
+    for (let ty = Math.floor(y / 8); ty < y2 / 8; ty++) {
+      for (let tx = Math.floor(x / 8); tx < x2 / 8; tx++) if (!this.walk.open(tx * 8, ty * 8)) return false;
+    }
+    return this.clearOfRocks(x, y, x2, y2);
+  }
+
   canStand(x, y, from = null) {
-    if (!this.walk.open(x + FOOT.x0, y + FOOT.y) || !this.walk.open(x + FOOT.x1, y + FOOT.y)) return false;
+    // The player has a full body. Standing inside a wall (after a scene) it uses the feet only, so nobody gets stuck.
+    const body = from !== null && from === this.player && this.bodyFree(from.x, from.y);
+    const feet = (a, b) => [a + FOOT.x0, b + FOOT.y, a + FOOT.x1 + 1, b + FOOT.y + 1];
+    if (body ? !this.bodyFree(x, y) : !this.walk.open(x + FOOT.x0, y + FOOT.y) || !this.walk.open(x + FOOT.x1, y + FOOT.y)) return false;
+    if (!body && !this.clearOfRocks(...feet(x, y)) && (from === null || this.clearOfRocks(...feet(from.x, from.y)))) return false;
     return !this.npcs.length || !this.onCharacter(x, y) || (from !== null && this.onCharacter(from.x, from.y));
   }
 
@@ -114,6 +144,28 @@ export class Game {
     if (dx && this.canStand(e.x + dx, e.y, e)) { e.x += dx; moved = true; }
     if (dy && this.canStand(e.x, e.y + dy, e)) { e.y += dy; moved = true; }
     return moved;
+  }
+
+  // The player's step: up to the wall exactly, and round corners that only just stick out.
+  walkPlayer(dx, dy) {
+    const p = this.player;
+    if (this.tryMove(p, dx, dy)) return true;
+    for (const [axis, d] of [['x', dx], ['y', dy]]) {
+      if (!d) continue;
+      const edge = d > 0 ? Math.ceil(p[axis]) : Math.floor(p[axis]);
+      const at = axis === 'x' ? [edge, p.y] : [p.x, edge];
+      if (edge !== p[axis] && Math.abs(edge - p[axis]) <= Math.abs(d) && this.canStand(...at, p)) { p[axis] = edge; return true; }
+    }
+    if (dx && dy) return false;
+    const [sx, sy] = dx ? [0, 1] : [1, 0];
+    for (let k = 1; k <= SLIDE; k++) {
+      for (const s of [1, -1]) {
+        if (this.canStand(p.x + sx * s * k + dx, p.y + sy * s * k + dy, p) && this.canStand(p.x + sx * s, p.y + sy * s, p)) {
+          return this.tryMove(p, sx * s, sy * s);
+        }
+      }
+    }
+    return false;
   }
 
   // input: {up, down, left, right, a, b, aPressed, bPressed}
@@ -126,6 +178,7 @@ export class Game {
     for (const s of this.snakes) this.stepSnake(s);
     for (const n of this.animals) this.stepAnimal(n);
     this.stepProjectiles();
+    this.stepDrops();
   }
 
   // What keeps moving while dialogue or a story script has control: animated tiles and NPC blinking.
@@ -218,7 +271,8 @@ export class Game {
       else p.facing = dx > 0 ? DIR.RIGHT : DIR.LEFT;
       if (dx && !dy) p.facing = dx > 0 ? DIR.RIGHT : DIR.LEFT;
       const v = g.walk.speed_px_per_frame;
-      p.moving = this.tryMove(p, dx * v, dy * v) || true;
+      this.walkPlayer(dx * v, dy * v);
+      p.moving = true;
       p.anim.set(G.walk, Array(g.walk.frames).fill(g.walk.ticks_per_frame));
       p.state = 'walk';
     } else {
@@ -244,6 +298,38 @@ export class Game {
         this.damageEnemy(w, roll(this.rng, this.truth.gohan.attack.damage_vs_wolf), p);
       }
     }
+    this.hitRock(p);
+  }
+
+  // Each punch takes one of the rock's hits (observed). Ki shots do nothing to rocks (observed).
+  hitRock(p) {
+    const [vx, vy] = DIR_VEC[p.facing], x = p.x + 8 + vx * PUNCH_X, y = p.y + 4 + vy * PUNCH_Y, s = PUNCH_SLACK;
+    const r = this.rocks.find(o => x + s > o.x && x - s < o.x + o.w && y + s > o.y && y - s < o.y + o.h);
+    if (!r || !this.canBreak(r)) return;
+    const at = { x: r.x + r.w / 2 - 8, y: r.y + r.h / 2 };
+    if (--r.hits > 0) { this.events.push({ type: 'rockHit', ...at }); return; }
+    this.rocks = this.rocks.filter(o => o !== r);
+    this.hiddenProps.add(r.prop);
+    this.events.push({ type: 'rockBreak', ...at });
+    this.onBreak(r);
+  }
+
+  // An item pops out of a rock and lands beside its neighbours. id: entry of the item table.
+  drop(id, rock) {
+    const n = this.drops.filter(d => d.rock === rock).length, to = [0, -12, 12, -24, 24][n % 5] / HOP;
+    this.drops.push({ kind: 'item', item: id, id: `${rock.prop}-${n}-${this.frame}`, rock, x: rock.x + rock.w / 2 - 8, y: rock.y, to, age: 0 });
+  }
+
+  stepDrops() {
+    const p = this.player;
+    for (const d of this.drops) {
+      if (++d.age <= HOP) { d.x += d.to; d.y += 6 / HOP; continue; }
+      if (p.x + BODY.w > d.x && p.x < d.x + 16 && p.y + BODY.h > d.y - 2 && p.y < d.y + 10) {
+        d.taken = true;
+        this.events.push({ type: 'pickup', item: d.item, x: d.x, y: d.y });
+      }
+    }
+    this.drops = this.drops.filter(d => !d.taken);
   }
 
   spawnKi(p) {
@@ -266,12 +352,12 @@ export class Game {
 
   stepProjectiles() {
     const k = this.truth.gohan.ki_projectile;
-    const [cx, cy] = this.camera();
+    const [vw, vh] = this.view, [cx, cy] = this.camera(vw, vh);
     for (const s of this.projectiles) {
       if (s.hold > 0) { if (--s.hold <= 0) s.dead = true; continue; }
       s.x += s.vx; s.y += s.vy; s.age++;
-      // Gone once the 16x16 OBJ is fully outside the GBA view (observed for 3 facings).
-      if (s.x + 8 <= cx || s.x - 8 >= cx + 240 || s.y + 8 <= cy || s.y - 8 >= cy + 160) { s.dead = true; continue; }
+      // Gone once the 16x16 picture is fully outside the view (observed for 3 facings on the GBA).
+      if (s.x + 8 <= cx || s.x - 8 >= cx + vw || s.y + 8 <= cy || s.y - 8 >= cy + vh) { s.dead = true; continue; }
       // Projectile mask: set bit lets shots through (sampled at the shot's ground position).
       if (!this.shots.open(s.x, s.y + 6)) {
         s.hold = k.on_block_hold_frames;

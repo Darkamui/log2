@@ -31,6 +31,11 @@ class OverlayTest(unittest.TestCase):
         self.assertNotEqual(before["hd/ui/face.png"], self.outputs["hd/ui/face.png"])
         self.assertEqual(before["hd/ui/font.png"], self.outputs["hd/ui/font.png"])
 
+    def test_twice_the_size_is_allowed(self):
+        hd.save(self.art / "ui/face.png", picture(16, 16, 99), {}, self.art)
+        self.assertEqual(hd.overlay(self.art, self.root, self.outputs), ["ui/face.png"])
+        self.assertEqual(hd.load(self.root / "hd/ui/face.png").shape, (16, 16, 4))
+
     def test_wrong_size_is_refused(self):
         hd.save(self.art / "ui/face.png", picture(16, 8, 99), {}, self.art)
         with self.assertRaises(SystemExit):

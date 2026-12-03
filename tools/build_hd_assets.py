@@ -12,7 +12,7 @@ ROM color. Deterministic: the same inputs give byte-identical outputs.
 usage: python tools/build_hd_assets.py [--assets .build/prototype/assets] [--passes 2] [--art .build/prototype/art/final]
 
 With --art, pictures found there under the same path replace the MMPX ones (tools/enhance_art.py final). They must have
-the same size. Such pictures do have new colors; hd.json lists them, and without --art everything is plain MMPX.
+the same size, or twice that (traced characters). Such pictures do have new colors; hd.json lists them, and without --art everything is plain MMPX.
 """
 from __future__ import annotations
 
@@ -158,7 +158,8 @@ def overlay(art: Path, root: Path, outputs: dict) -> list[str]:
         key, data = f"hd/{rel}", f.read_bytes()
         if key not in outputs:
             raise SystemExit(f"{f}: there is no picture {key}")
-        if png.decode(data)[:2] != png.decode((root / key).read_bytes())[:2]:
+        new, old = png.decode(data)[:2], png.decode((root / key).read_bytes())[:2]
+        if new != old and new != (2 * old[0], 2 * old[1]):
             raise SystemExit(f"{f}: not the size of {key}")
         (root / key).write_bytes(data)
         outputs[key] = hashlib.sha256(data).hexdigest()
@@ -183,6 +184,8 @@ def main() -> int:
         print(f"{name}: sprite frames upscaled")
     for f in sorted((root / "ui").glob("*.png")):
         save(root / "hd" / "ui" / f.name, upscale(load(f), a.passes), outputs, root)
+    for f in sorted((root / "items").glob("*.png")):
+        save(root / "hd" / "items" / f.name, upscale(load(f), a.passes), outputs, root)
     art = overlay(Path(a.art), root, outputs) if a.art else []
     print(f"{len(art)} of {len(outputs)} pictures from {a.art or '(no art folder)'}, the rest is MMPX")
     (root / "hd" / "hd.json").write_text(json.dumps({

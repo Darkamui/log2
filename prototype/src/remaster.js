@@ -14,7 +14,8 @@ THREE.ColorManagement.enabled = false;
 
 const PITCH = Math.SQRT1_2;                       // sin 45 = cos 45
 const DISTANCE = 600;
-export const VIEW_H = 160;                        // the GBA's view height in art pixels
+export const VIEW_H = 160;                        // view height in art pixels: indoors, and the GBA's own
+export const VIEW_H_OUT = 224;                    // outdoors
 const SHAFTS = 7;                                 // light shafts below canopy gaps
 // Buildings drawn on the canopy layer (map pixels x0, y0, x1, y1): the wind must not move them.
 const STILL = { z2a1: [[472, 352, 664, 560], [192, 344, 320, 496], [376, 464, 424, 504]] };
@@ -22,7 +23,7 @@ const OUTDOOR = { back: '#16200f', ambient: ['#f2f5ff', 0.70], sun: ['#fff3dc', 
 const INDOOR = { back: '#07060a', ambient: ['#fff6ea', 0.86], sun: ['#ffe9c8', 0.14], clouds: 0 };
 const SUN_FROM = [-170, 300, -150];               // direction towards the sun
 const SCENE_ZOOM = 1.07, TALK_ZOOM = 1.1;         // slow push-in during scenes and conversations (HD view only)
-const SHAKE = { hit: 1.4, bitten: 3 };            // art pixels
+const SHAKE = { hit: 1.4, bitten: 3, rockHit: 1, rockBreak: 2 };            // art pixels
 const JUMP = 8;                                   // bigger moves in one step are placements, not motion
 const LOOK_AHEAD = [[0, 14], [0, -14], [-20, 0], [20, 0]]; // by facing: down, up, left, right
 // Painter's order.
@@ -191,7 +192,7 @@ export class RemasterRenderer {
     this.zoom = 1;
     this.shake = 0;
     this.flat = false;                                     // review switch: art only, no light or effects
-    this.viewW = VIEW_H * 16 / 9;
+    this.viewH = VIEW_H; this.viewW = VIEW_H * 16 / 9;
 
     // Light on flat ground adds up to 1, so lit art keeps its drawn colours (pi undoes Lambert's 1/pi).
     this.ambient = new THREE.AmbientLight();
@@ -247,6 +248,7 @@ export class RemasterRenderer {
       uStill: { value: Array.from({ length: 4 }, (_, i) => new THREE.Vector4(...(wind?.still[i] ?? [0, 0, 0, 0]))) },
       uBack: { value: new THREE.Color(INDOOR.back) },
       uFeet: mat.userData.feet = { value: 0 },
+      uRim: mat.userData.rim = { value: new THREE.Vector2() },   // sprite size in art pixels; 0: no rim
     };
     mat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, this.shared, own);
@@ -260,7 +262,7 @@ export class RemasterRenderer {
         .replace('#include <common>', `#include <common>
           varying vec2 vArt; varying vec2 vFloor;
           uniform float uTime, uSway, uClouds; uniform sampler2D uNoise; uniform vec3 uHole, uBack;
-          uniform vec4 uBox, uStill[4]; uniform float uFeet;`)
+          uniform vec4 uBox, uStill[4]; uniform float uFeet; uniform vec2 uRim;`)
         .replace('#include <map_fragment>', `
           #ifdef USE_MAP
           vec2 auv = vMapUv;
@@ -285,6 +287,15 @@ export class RemasterRenderer {
           #endif
           #ifdef ART_FEET                        // the solid black spot drawn under the feet becomes a soft shadow
             float low = 1.0 - smoothstep(4.0, 4.6, vMapUv.y * uFeet);
+            if (uRim.x > 0.5) {                  // a thin darker rim, so characters stand out from the ground
+              float inner = 1.0;
+              for (int i = 0; i < 8; i++) {
+                float t = 0.7853982 * float(i);
+                vec2 ruv = vMapUv + 0.36 * vec2(cos(t), sin(t)) / uRim, in01 = step(vec2(0.0), ruv) * step(ruv, vec2(1.0));
+                inner = min(inner, texture2D(map, ruv).a * in01.x * in01.y);
+              }
+              art.rgb *= mix(0.3, 1.0, max(inner, step(0.5, uFeet) * low));
+            }
             art.a *= 1.0 - 0.6 * low * step(0.5, uFeet) * (1.0 - smoothstep(0.03, 0.10, max(art.r, max(art.g, art.b))));
           #endif
           diffuseColor *= art;
@@ -381,6 +392,7 @@ export class RemasterRenderer {
     this.look.set(0, 0, 0);
     this.pollenSeeded = false;
     this.applyLook();
+    this.frameView();
   }
 
   applyLook() {
@@ -398,7 +410,7 @@ export class RemasterRenderer {
   }
 
   // Review switch (verify_modern.mjs): the art alone, so the picture can be compared with the flat layers.
-  setFlat(on) { this.flat = !!on; if (this.view) this.applyLook(); }
+  setFlat(on) { this.flat = !!on; if (this.view) { this.applyLook(); this.frameView(); } }
 
   // Light shafts: soft additive beams slanting along the sun from the south edge of canopy objects. Positions come
   // from the ROM canopy cells, picked deterministically.
@@ -475,13 +487,22 @@ export class RemasterRenderer {
   resize(w, h) {
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
-    this.viewW = VIEW_H * w / h;
-    const hw = this.viewW / 2, hh = VIEW_H * PITCH / 2;
+    this.size = [w, h];
+    this.frameView();
+  }
+
+  // How much of the map is in view: more outdoors. The flat review picture always has the GBA's height.
+  frameView() {
+    if (!this.size) return;
+    const [w, h] = this.size;
+    this.viewH = this.flat || !this.view || this.view.M.indoor ? VIEW_H : VIEW_H_OUT;
+    this.viewW = this.viewH * w / h;
+    const hw = this.viewW / 2, hh = this.viewH * PITCH / 2;
     Object.assign(this.camera, { left: -hw, right: hw, top: hh, bottom: -hh });
     this.camera.updateProjectionMatrix();
-    Object.assign(this.sun.shadow.camera, { left: -hw - 60, right: hw + 60 });
+    Object.assign(this.sun.shadow.camera, { left: -hw - 60, right: hw + 60, top: this.viewH + 60, bottom: -this.viewH - 60 });
     this.sun.shadow.camera.updateProjectionMatrix();
-    for (const p of [this.sparks, this.pollen, this.dust]) p.setScale(h / VIEW_H);
+    for (const p of [this.sparks, this.pollen, this.dust]) p.setScale(h / this.viewH);
   }
 
   // Where something is drawn: between its last two positions.
@@ -493,7 +514,7 @@ export class RemasterRenderer {
   // Map pixel -> [left %, top %] of the view.
   toScreen(x, y) {
     const t = this.target, z = this.camera.zoom;
-    return [50 + (x - t.x) * z / this.viewW * 100, 50 + (y - t.z) * z / VIEW_H * 100];
+    return [50 + (x - t.x) * z / this.viewW * 100, 50 + (y - t.z) * z / this.viewH * 100];
   }
 
   // The next picture starts where the player is, without a camera move.
@@ -513,6 +534,18 @@ export class RemasterRenderer {
           const a = Math.random() * Math.PI * 2;
           this.sparks.emit(ev.x + 8, 12, ev.y + 4, Math.cos(a), 0.8, Math.sin(a), 16, 1.0, 0.3, 0.25);
         }
+      } else if (ev.type === 'rockHit' || ev.type === 'rockBreak') {
+        const n = ev.type === 'rockBreak' ? 34 : 10;
+        for (let i = 0; i < n; i++) {                          // grey chips and white dust
+          const a = Math.random() * Math.PI * 2, s = 0.4 + Math.random() * 1.1, c = 0.75 + Math.random() * 0.25;
+          this.dust.emit(ev.x + 8 + Math.cos(a) * 6, 4 + Math.random() * 14, ev.y + Math.sin(a) * 4, Math.cos(a) * s, 0.3 + Math.random() * 0.6, Math.sin(a) * s * 0.6, 22 + Math.random() * 16, c, c, c);
+        }
+      } else if (ev.type === 'pickup') {
+        const [r, g, b] = ev.what === 'ep' ? [0.5, 0.8, 1] : ev.what === 'hp' ? [0.6, 1, 0.5] : [1, 0.95, 0.6];
+        for (let i = 0; i < 18; i++) {
+          const a = Math.random() * Math.PI * 2;
+          this.sparks.emit(ev.x + 8, 6, ev.y + 8, Math.cos(a) * 0.7, 1 + Math.random(), Math.sin(a) * 0.5, 20 + Math.random() * 12, r, g, b);
+        }
       } else if (ev.type === 'attack') {
         for (let i = 0; i < 6; i++) this.dust.emit(ev.x + 8 + (Math.random() - 0.5) * 10, 1, ev.y + 7, (Math.random() - 0.5) * 0.4, 0.15, (Math.random() - 0.5) * 0.3, 26, 0.85, 0.78, 0.65);
       }
@@ -521,7 +554,7 @@ export class RemasterRenderer {
 
   // Pollen outdoors, slow dust motes indoors.
   updatePollen(cx, cz, frames) {
-    const P = this.pollen, hw = this.viewW / 2 + 30, hh = VIEW_H / 2 + 40, dim = this.view.M.indoor ? 0.35 : 0.8;
+    const P = this.pollen, hw = this.viewW / 2 + 30, hh = this.viewH / 2 + 40, dim = this.view.M.indoor ? 0.35 : 0.8;
     if (!this.pollenSeeded) {
       for (let i = 0; i < P.n; i++) {
         P.pos.set([cx + (Math.random() - 0.5) * 2 * hw, 4 + Math.random() * 40, cz + (Math.random() - 0.5) * 2 * hh], i * 3);
@@ -573,7 +606,7 @@ export class RemasterRenderer {
     this.zoom += (push - this.zoom) * ease(0.05);
     if (Math.abs(push - this.zoom) < 0.0005) this.zoom = push;
     if (this.camera.zoom !== this.zoom) { this.camera.zoom = this.zoom; this.camera.updateProjectionMatrix(); }
-    const halfW = this.viewW / 2 / this.zoom, halfH = VIEW_H / 2 / this.zoom;
+    const halfW = this.viewW / 2 / this.zoom, halfH = this.viewH / 2 / this.zoom;
     const [lx, lz] = !game.cam && p.state === 'walk' ? LOOK_AHEAD[p.facing] : [0, 0];
     this.look.lerp(new THREE.Vector3(lx, 0, lz), ease(0.035));
     const clamp = (v, half, size) => (size <= half * 2 ? size / 2 : Math.min(Math.max(v, half), size - half));
@@ -587,7 +620,7 @@ export class RemasterRenderer {
       t.z += Math.cos(this.time * 2.9) * this.shake;
     }
     if (!this.hd || this.flat) {                              // raw pixels: stay on the device pixel grid
-      const k = this.renderer.domElement.height / VIEW_H;
+      const k = this.renderer.domElement.height / this.viewH;
       t.x = Math.round(t.x * k) / k; t.z = Math.round(t.z * k) / k;
     }
     this.camera.position.set(t.x, PITCH * DISTANCE, t.z + PITCH * DISTANCE);
@@ -628,6 +661,7 @@ export class RemasterRenderer {
       m.mesh.scale.set(f.w, f.h, 1);
       m.mesh.renderOrder = spriteOrder(ey);
       mat.emissive.set(e.kind === 'gohan' ? '#ff5a48' : '#ffffff').multiplyScalar(e.flash ? (e.flash / 20) * 0.8 : 0);
+      mat.userData.rim.value.set(...(this.hd && f.hdImg && !this.flat ? [f.w, f.h] : [0, 0]));
       mat.userData.feet.value = this.hd && f.hdImg && !gap ? f.h : 0;
       const a = e.alpha ?? 1;
       mat.opacity = a;
@@ -639,6 +673,20 @@ export class RemasterRenderer {
       if (e.state === 'walk' || e.state === 'approach') {
         if ((m.dustTick += ticks) >= 10 && !(m.dustTick = 0)) this.dust.emit(ex + 8, 1, ey + 7, (Math.random() - 0.5) * 0.2, 0.08, (Math.random() - 0.5) * 0.15, 30, 0.7, 0.64, 0.54);
       }
+    }
+    for (const d of game.drops) {                              // items: a hop out of the rock, then a slow bob
+      const item = A.items?.list[d.item];
+      if (!item?.img) continue;
+      const m = this.actorMesh(d), [x, y] = this.at(d), k = Math.min(1, d.age / 22);
+      seen.add(m);
+      this.setTexture(m.mesh, item.img, item.hdImg);
+      m.mesh.position.set(x + 8, Math.sin(k * Math.PI) * 18 + (k < 1 ? 0 : 1.2 + Math.sin(this.time / 14) * 1.2), y + 12);
+      m.mesh.scale.set(item.w, item.h, 1);
+      m.mesh.renderOrder = spriteOrder(y + 6);
+      m.mesh.visible = m.blob.visible = true;
+      m.blob.position.set(x + 8, 0, y + 11);
+      m.blob.scale.set(12, 1, 5);
+      m.blob.material.opacity = 0.3;
     }
     for (const m of this.meshes.values()) if (!seen.has(m)) m.mesh.visible = m.blob.visible = false;
 

@@ -69,6 +69,9 @@ export class Hud {
         this.number(ev.x + 8, ev.y - 26, ev.amount, 'take');
         replay(this.hurt, 'on');
         replay(this.status, 'shake');
+      } else if (ev.type === 'pickup') {
+        const name = this.A.items?.list[ev.item]?.name;
+        this.number(ev.x + 8, ev.y - 14, ev.what === 'bag' ? name : `+${ev.amount}`, `gain ${ev.what}`);
       }
     }
   }

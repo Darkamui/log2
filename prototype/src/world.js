@@ -8,6 +8,7 @@ import { Speech } from './speech.js';
 import { PLACES } from './labels.js';
 import { run, runNow } from './script.js';
 import { TEXT } from './sounds.js';
+import { useBonus } from './items.js';
 
 // Warp timelines, frames since the door fired: the game's own (observed), and the quicker modern one. Both walk the
 // player 16 px out of the door, so they end in the same state.
@@ -15,6 +16,7 @@ const WARP = {
   classic: { fade: 31, swap: 31, show: 49, lit: 52, end: 82, walk: 0.5 },
   modern: { fade: 18, swap: 20, show: 22, lit: 22, end: 39, walk: 1 },
 };
+const VIEW = [540, 224];                                       // the modern view outdoors at its widest
 const SKIP_FADE = 12, SKIP_GUARD = 60000;                     // scene skip: black, run to the end, light again
 const FAST = 3;                                                // scene steps per frame while fast-forwarding
 const CAM_EASE = 18 / 256;
@@ -59,6 +61,7 @@ export class World {
     this.ever = new Set([...s.flags, 59, 60]);
     this.dialog = null; this.banner = null; this.black = 0;
     this.notices = [];
+    this.bag = {};                        // item number -> how many
     this.sounds = [];                     // sound numbers to play now, taken out by main.js
     this.music = null;                    // song number
     this.job = null;
@@ -78,7 +81,12 @@ export class World {
   enter(name, player) {
     this.mapId = name;
     const M = this.A.maps[name];
-    this.game = new Game({ truth: this.A.truth, M, player });
+    this.game = new Game({ truth: this.A.truth, M, player, view: this.modern ? VIEW : undefined });
+    this.game.canBreak = rock => this.test(rock.item.condition);          // e.g. a level gate; looked at per hit (inferred)
+    this.game.onBreak = rock => {
+      this.broken = rock;                  // where op 92 puts its item
+      if (rock.item.script) runNow(rock.item.script, this.host);
+    };
     this.camReturn = false;
     for (const s of M.scene.sprites) {
       const sprite = this.A.sprites[`s${String(s.sprite).padStart(3, '0')}`];
@@ -123,10 +131,13 @@ export class World {
     } else {
       this.game.step(PEACEFUL.has(this.mapId) ? { ...input, aPressed: false, bPressed: false } : input);
       this.live = true;
+      for (const ev of this.game.events) if (ev.type === 'pickup') Object.assign(ev, useBonus(ev.item, this.game.player) ?? this.store(ev.item));
       this.job = this.touch(input);
     }
     if (this.camReturn) this.easeCamera();
   }
+
+  store(id) { this.bag[id] = (this.bag[id] ?? 0) + 1; return { what: 'bag', amount: 1 }; }
 
   endJob() {
     this.job = this.scene = null;
@@ -377,6 +388,8 @@ export class World {
       case 69: return this.wait(a[0]);
       case 71: g.walk.openRect(...a); return undefined;
       case 74: this.reload(); return undefined;
+      case 92: if (this.broken) g.drop(a[0], this.broken); return undefined;
+      case 117: g.shots.openRect(...a); return undefined;                 // the mask for ki shots (inferred)
       case 75: return 'GOHAN';
       case 38: case 39: throw new Error('story warp outside the prototype');
       // Palettes, HUD and control locks: nothing to do here.

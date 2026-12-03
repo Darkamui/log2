@@ -91,6 +91,10 @@ body.modern kbd {
 }
 .dmg.deal { color: #ffe07a; }
 .dmg.take { color: #ff7a5c; }
+.dmg.gain { font-size: calc(var(--u) * 24); }
+.dmg.hp { color: #a6f07a; }
+.dmg.ep { color: #7cc8ff; }
+.dmg.bag { color: #fff0c2; }
 @keyframes pop {
   0% { transform: translate(0, 0) scale(.4); opacity: 0; }
   18% { transform: translate(calc(var(--dx) * .3px), calc(var(--u) * -22)) scale(1.25); opacity: 1; }

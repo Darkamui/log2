@@ -114,3 +114,12 @@ Evidence index: `docs/PHASE_1B_REPORT.md`, `docs/GATE_1B_REPRODUCIBILITY.md`. No
 | D064 | Executed, owner to judge by ear | The prototype plays a clean 48 kHz mix of the same notes (`log2re/sound_clean.py`), 0.994–0.998 like the game below 2.5 kHz. Rejected: new instruments or a remix, because that would be a remake of a major asset. |
 | D065 | Executed | Music per map and story flags comes from the map table; scene sounds come from the scene scripts; fight, text and menu sounds were observed in the running game. No new dependency. Audio files stay in ignored folders. |
 | D066 | Proposed, approval required | Track E complete and verified (`docs/SOUND.md`); bundle `reviews/prototype-e/`. Ours, to be approved: crossfades, quieter music in the pause menu, gentle left/right placement, menu move sound, default volumes. |
+
+## Track F, 2026-12-02
+
+| ID | Status | Decision / evidence |
+|---|---|---|
+| D067 | Owner decision | Feedback on D and E: outside feels too zoomed in, character sprites are still ugly, rocks can be walked through. After those: saving, then a real game start with a menu, then scene by scene "as far as you can without me". Work goes on from stage to stage without waiting for each gate; art direction, charges and uploads still need the owner. |
+| D068 | Executed, owner to judge | Way V: characters, props and items are traced as smooth shapes at 8x from their own pixels (`tools/enhance_art.py`, plain code, no model, same method for every frame). 879 of 880 files are inside the limits; the other uses A. A thin dark rim is added around characters when drawn. Rejected: repainting frames with an image model (project rule). |
+| D069 | Executed, owner to judge | Outdoor view height 224 instead of 160 game pixels (rooms stay at 160). |
+| D070 | Executed | The player has the game's wall body (16 x 8 pixels). Rocks block, break after the ROM's hit count and drop what their ROM script says. Item table `0x086ADE24` (50 x 56 bytes) read by `tools/extract_items.py`. Inferred: rocks return when you re-enter a map; the level gate is tested at each hit. Ours: sliding round corners by up to 5 pixels. |

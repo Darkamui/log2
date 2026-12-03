@@ -58,7 +58,24 @@ PY tools/enhance_art.py final
 PY tools/build_hd_assets.py --art .build/prototype/art/final
 ```
 
-## Checks (on the final code)
+## Track F: wider view, smoother characters, solid rocks
+
+| Part | Now |
+|---|---|
+| Outdoor view | 224 game pixels high instead of 160. Rooms stay at 160 |
+| Characters, props, items | Way V: their own pixels traced as smooth shapes at 8x, plus a thin dark rim. Plain code, no model |
+| Walls | The player has the game's own body: 16 x 8 pixels (measured) |
+| Rocks | Block the way. Break after 1 or more punches, as the ROM says. Ki shots do nothing to them |
+| Drops | Food and ki items, only when life or ki is below the maximum (ROM script) |
+
+- Final art set: 908 pictures (14 C, 15 A, 879 V). Combined SHA-256 `be3680b36ef54a86f6e5dcd3e753b621fed339f2d523ce01ae0caf6c7958a32f`.
+- Every rock a player can reach on Z2A6, Z2A7 and Z2A1 was checked in the browser: it blocks, and it breaks after its exact number of hits.
+- Inferred: rocks return when you re-enter a map. Ours: you slide round corners that stick out by up to 5 pixels.
+- Item pictures need `python tools/extract_items.py`.
+
+Checks after Track F: verify 14/14, story 34/34, modern 11/11, sound 18/18, 94 Python and 48 JavaScript tests, 60 fps on all 5 maps at 1920×1080.
+
+## Checks (Track D code)
 
 | Check | Result |
 |---|---|
