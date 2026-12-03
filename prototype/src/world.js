@@ -9,6 +9,7 @@ import { PLACES } from './labels.js';
 import { run, runNow } from './script.js';
 import { TEXT } from './sounds.js';
 import { useBonus } from './items.js';
+import { State } from './state.js';
 
 // Warp timelines, frames since the door fired: the game's own (observed), and the quicker modern one. Both walk the
 // player 16 px out of the door, so they end in the same state.
@@ -45,7 +46,8 @@ const PEACEFUL = new Set(['z2a20', 'z2a21']);      // no punching or ki inside h
 
 export class World {
   // modern: our own text panel and door timing; otherwise the frame-exact ones (?dev=1).
-  constructor(A, start = 'arrival', { modern = false, options = {} } = {}) {
+  // state: a loaded save to go on with instead of the start. save(state): writes the current save file.
+  constructor(A, start = 'arrival', { modern = false, options = {}, state = null, save = null } = {}) {
     this.A = A;
     this.modern = modern;
     this.options = options;
@@ -57,20 +59,24 @@ export class World {
     this.spoke = -99;
     this.start = STARTS[start] ? start : 'arrival';
     const s = STARTS[this.start];
-    this.flags = new Set(s.flags);
-    this.ever = new Set([...s.flags, 59, 60]);
+    this.state = state ?? new State(A.tables, { flags: s.flags });
+    this.save = save;
     this.dialog = null; this.banner = null; this.black = 0;
     this.notices = [];
-    this.bag = {};                        // item number -> how many
     this.sounds = [];                     // sound numbers to play now, taken out by main.js
     this.music = null;                    // song number
     this.job = null;
     this.nameIndex = null;
     this.frame = 0;
     this.host = { call: (n, args) => this.call(n, args) };
-    this.enter(s.map, { x: s.at[0], y: s.at[1], facing: s.facing });
-    if (s.fade) { this.black = 1; this.job = this.fadeIn(false); } else this.nameIndex = this.mapName();
+    const at = state?.place ?? { map: s.map, x: s.at[0], y: s.at[1], facing: s.facing };
+    this.enter(at.map, { x: at.x, y: at.y, facing: at.facing });
+    if (state?.place || s.fade) { this.black = 1; this.job = this.fadeIn(false); } else this.nameIndex = this.mapName();
   }
+
+  get flags() { return this.state.flags; }
+  get ever() { return this.state.ever; }
+  get bag() { return this.state.bag; }
 
   mapName() {
     const i = this.game.M.scene.map_name_index;
@@ -81,6 +87,8 @@ export class World {
   enter(name, player) {
     this.mapId = name;
     const M = this.A.maps[name];
+    this.state.visited.add(M.scene.map_index);
+    player.hero = this.state.hero;
     this.game = new Game({ truth: this.A.truth, M, player, view: this.modern ? VIEW : undefined });
     this.game.canBreak = rock => this.test(rock.item.condition);          // e.g. a level gate; looked at per hit (inferred)
     this.game.onBreak = rock => {
@@ -115,6 +123,7 @@ export class World {
   // ---- one frame ---------------------------------------------------------------------------------
   step(input) {
     this.frame++;
+    this.state.frames++;
     this.input = input;
     this.live = false;                    // true when this frame ran normal gameplay
     if (this.banner) { this.banner.step(); if (this.banner.done) this.banner = null; }
@@ -191,7 +200,7 @@ export class World {
       return this.play(npc.dialog, { x: p.x - npc.x, y: p.y - npc.y }, npc);
     }
     if (!trigger) return null;
-    if (trigger.def.type === 'save') { this.notice('Saving is not part of this prototype.'); return this.idle(); }
+    if (trigger.def.type === 'save') return this.savePoint();
     return this.fire(trigger);
   }
 
@@ -203,6 +212,16 @@ export class World {
     if (t.npc) return { x: t.npc.x + 8, y: t.npc.y - 24, label: 'Talk' };
     const p = this.game.player;
     return { x: p.x + 8, y: p.y - 34, label: t.trigger.def.type === 'save' ? 'Save' : 'Look' };
+  }
+
+  // Nothing is healed (observed). Only this place, the party, flags and items are kept.
+  *savePoint() {
+    const { game: g, state } = this, p = g.player;
+    state.place = { map: this.mapId, x: p.x, y: p.y, facing: p.facing, name: PLACES[this.mapName()] ?? '' };
+    const kept = this.save ? this.save(state) : false;
+    this.scene = { cinematic: false, npc: null };
+    const text = kept ? 'Game saved!' : 'This run has no save file, so nothing was saved.';
+    yield* this.play({ slots: { 0: { mode: 1, next: 1, character: 0, text, format: { center: true } }, 1: { end: true } } }, { x: -1, y: -1 });
   }
 
   *idle() { this.game.rest(this.game.player); }
@@ -316,7 +335,7 @@ export class World {
       p0.anim.step();
       if (t < T.swap) yield;
     }
-    this.enter(target, { ...to, facing: def.facing, hp: p0.hp, ep: p0.ep });
+    this.enter(target, { ...to, facing: def.facing });
     this.game.playerVisible = false;
     for (let t = T.swap; t < T.show; t++) yield;
     this.game.playerVisible = true;
@@ -370,7 +389,7 @@ export class World {
       case 17: return Math.floor(g.rng() * Math.max(1, a[0]));
       case 19: return +this.flags.has(a[0]);
       case 20: return +!this.flags.has(a[0]);
-      case 22: return 1;
+      case 22: return this.state.level(a[0]);
       case 27: this.flags.add(a[0]); this.ever.add(a[0]); return undefined;
       case 28: this.flags.delete(a[0]); return undefined;
       case 30: g.hiddenProps.add(a[0]); return undefined;

@@ -138,13 +138,14 @@ async function loadItems(hd) {
 }
 
 export async function loadAll() {
-  const [truth, hd] = await Promise.all([json('./data/runtime_truth.json'), json(`${ASSET_ROOT}hd/hd.json`).catch(() => null)]);
+  const [truth, tables, hd] = await Promise.all([
+    json('./data/runtime_truth.json'), json(`${ASSET_ROOT}tables.json`), json(`${ASSET_ROOT}hd/hd.json`).catch(() => null)]);
   const maps = Object.fromEntries((await Promise.all(Object.values(MAPS).map(n => loadMap(n, hd)))).map(m => [m.name, m]));
   const sprites = Object.fromEntries(await Promise.all(SPRITES.map(async n => [n, await loadSprite(n, !!hd)])));
   // Runtime-captured ki projectile (tools/extract_ki_projectile.py); optional.
   sprites.ki = await loadSprite('ki', !!hd).catch(() => null);
   const items = await loadItems(!!hd).catch(() => null);   // optional (tools/extract_items.py)
-  return { truth, maps, items, sprites, hd: !!hd, ui: await loadUi(!!hd) };
+  return { truth, tables, maps, items, sprites, hd: !!hd, ui: await loadUi(!!hd) };
 }
 
 // Layer image with one animated-tile phase painted in (tilemap placements, flips honored).

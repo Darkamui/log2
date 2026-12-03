@@ -68,7 +68,7 @@ class Anim {
 function roll(rng, values) { return values[Math.floor(rng() * values.length)]; }
 
 export class Game {
-  // M: MapAsset. player: {x, y, facing, hp?, ep?}. The story layer (world.js) adds NPCs and animals.
+  // M: MapAsset. player: {x, y, facing, hero?}; hero holds life and ki: {hp, maxHp, ep, maxEp}. The story layer (world.js) adds NPCs and animals.
   constructor({ truth, M, player, seed = 439, view = [240, 160] }) {
     this.view = view;                               // ki shots end outside this much of the map
     this.truth = truth; this.M = M; this.map = M.meta;
@@ -77,11 +77,14 @@ export class Game {
     this.frame = 0;
     this.events = [];
     const g = truth.gohan;
+    const hero = player.hero ?? { hp: g.stats.hp, maxHp: g.stats.hp, ep: g.stats.ep, maxEp: g.stats.ep };
     this.player = {
       kind: 'gohan', x: player.x, y: player.y, facing: player.facing ?? DIR.DOWN, anim: new Anim(),
-      state: 'idle', timer: 0, hp: player.hp ?? g.stats.hp, maxHp: g.stats.hp, ep: player.ep ?? g.stats.ep, maxEp: g.stats.ep,
-      flash: 0, kx: 0, ky: 0, moving: false,
+      state: 'idle', timer: 0, flash: 0, kx: 0, ky: 0, moving: false,
     };
+    for (const k of ['hp', 'maxHp', 'ep', 'maxEp']) {
+      Object.defineProperty(this.player, k, { enumerable: true, get: () => hero[k], set: v => { hero[k] = v; } });
+    }
     const spawn = kind => M.scene.sprites.filter(s => s.type === 'enemy' && STAT_KIND[s.stat] === kind)
       .map((s, i) => this.makeEnemy(kind, s.pos[0], s.pos[1], i));
     this.wolves = spawn('wolf');

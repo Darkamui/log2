@@ -159,6 +159,7 @@ body.modern #toast { bottom: auto; top: calc(8% + 8px); z-index: 6; font-weight:
 }
 .menu button.on { background: linear-gradient(90deg, rgba(255, 183, 58, .28), transparent); border-color: var(--sun); color: #fff; }
 .menu button span { color: inherit; padding: 0; margin: 0; font-size: inherit; }
+.menu button.off { opacity: .45; }
 .menu button em { margin-left: auto; font-style: normal; color: var(--sun); }
 .menu button small { margin-left: auto; font-size: calc(var(--u) * 17); font-weight: 600; color: var(--soft); }
 .menu .log { display: none; overflow-y: auto; min-height: 0; max-height: calc(var(--u) * 400); margin-bottom: calc(var(--u) * 14); padding-right: calc(var(--u) * 14); }

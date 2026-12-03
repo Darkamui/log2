@@ -9,6 +9,7 @@ import { UiRenderer } from './ui.js';
 import { OriginalRenderer } from './original.js';
 import { RemasterRenderer } from './remaster.js';
 import { Sound } from './sound.js';
+import { Saves } from './state.js';
 import { MENU, eventSounds, pan } from './sounds.js';
 
 const STEP_MS = 1000 / 59.7275; // GBA frame rate (observed)
@@ -46,14 +47,25 @@ async function boot() {
   for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => sound.unlock());
   document.addEventListener('visibilitychange', () => sound.hide(document.hidden));
   const speech = dev ? null : new SpeechView(ui, A.ui);
-  const menu = dev ? null : new Menu(ui, { options, setOption, start: name => { reset(name); menu.show(null); }, skip: () => world.skip(), world: () => world, sound: name => heard(MENU[name]) });
+  const menu = dev ? null : new Menu(ui, {
+    options, setOption, saves: new Saves(A.tables, localStorage), begin, load, quit, slot: () => slot,
+    skip: () => world.skip(), world: () => world, sound: name => heard(MENU[name]),
+  });
 
   let start = STARTS[params.get('start')] ? params.get('start') : 'arrival';
-  let world, defeated, pending = [];
+  let world, defeated, slot = null, pending = [];             // slot: the save file in use
   let paused = false, freeze = 0, mode = (dev && localStorage.getItem('log2-mode')) || (dev ? 'split' : 'remaster');
-  function reset(name = start) {
+  const saves = menu?.game.saves;
+  function save(state) {
+    if (!slot) return false;
+    try { saves.write(slot, state); return true; } catch { return false; }       // a full or blocked store
+  }
+  function begin(number) { slot = number; reset('arrival'); }
+  function load(number) { slot = number; reset('arrival', saves.read(number)); }
+  function quit() { slot = null; reset('free'); menu.show('title'); }
+  function reset(name = start, state = null) {
     start = name;
-    world = new World(A, start, { modern: !dev, options });
+    world = new World(A, start, { modern: !dev, options, state, save });
     defeated = 0; pending = []; freeze = 0;
     $('#start').value = start;
     hud?.reset();
@@ -105,7 +117,7 @@ async function boot() {
   setHd(options.hd);
   reset();
   layout();
-  if (menu && !STARTS[params.get('start')]) menu.show('title');
+  if (menu && !STARTS[params.get('start')]) quit();
 
   const bars = { hp: $('#hp'), ep: $('#ep'), wolves: $('#wolves'), frame: $('#frame'), pos: $('#pos'), map: $('#map') };
   const toast = $('#toast');
@@ -145,12 +157,13 @@ async function boot() {
   function draw(alpha = 1, dt = 1 / 60) {
     const { game } = world;
     sound.setMusic(world.music);
-    sound.duck(!!menu?.open && menu.page !== 'title');
+    sound.duck(!!menu?.open && menu.home !== 'title');
     if (dev) { drawClassic(); pending.length = 0; return; }
-    view.classList.toggle('titled', menu.page === 'title');
+    const titled = menu.open && menu.home === 'title';
+    view.classList.toggle('titled', titled);
     const shake = options.shake ? 1 : 0;
     remaster.render(game, pending, { alpha, dt, scene: world.scene, shake });
-    hud.update(world, pending, { dt, pos: e => remaster.at(e), keys: input.labels, skip: skipped, hd: remaster.hd, menu: menu.page === 'title' });
+    hud.update(world, pending, { dt, pos: e => remaster.at(e), keys: input.labels, skip: skipped, hd: remaster.hd, menu: titled });
     speech.update(world.dialog, remaster.hd, performance.now());
     pending.length = 0;
   }
@@ -223,7 +236,8 @@ async function boot() {
     get remaster() { return remaster; },   // debug/review access
     get hd() { return remaster.hd; },
     pause(v = true) { paused = v; },
-    reset(name) { reset(name); menu?.show(null); },
+    saves, begin, load,
+    reset(name) { reset(name); if (menu) menu.show(null); },
     redraw: () => draw(),
     hold(state) { input.override = state; },
     // Deterministic stepping independent of wall clock.
