@@ -7,6 +7,7 @@ import { DialogBox, Banner } from './dialog.js';
 import { Speech } from './speech.js';
 import { PLACES } from './labels.js';
 import { run, runNow } from './script.js';
+import { TEXT } from './sounds.js';
 
 // Warp timelines, frames since the door fired: the game's own (observed), and the quicker modern one. Both walk the
 // player 16 px out of the door, so they end in the same state.
@@ -58,6 +59,8 @@ export class World {
     this.ever = new Set([...s.flags, 59, 60]);
     this.dialog = null; this.banner = null; this.black = 0;
     this.notices = [];
+    this.sounds = [];                     // sound numbers to play now, taken out by main.js
+    this.music = null;                    // song number
     this.job = null;
     this.nameIndex = null;
     this.frame = 0;
@@ -85,6 +88,7 @@ export class World {
     }
     const defs = [...M.scene.triggers, ...(M.scene.variant_maps[0]?.doors ?? [])];
     this.triggers = defs.map(def => ({ def, enabled: false, fired: false, inside: false }));
+    this.music = M.scene.music ? runNow(M.scene.music, this.host) : M.scene.music_id;
     if (M.scene.entry_script) runNow(M.scene.entry_script, this.host);
     this.reload();
   }
@@ -223,6 +227,8 @@ export class World {
     return def.type === 'script' ? this.playScript(def.script) : this.play(def.dialog, { x: -1, y: -1 });
   }
 
+  sound(id) { if (!this.instant) this.sounds.push(id); }       // a skipped scene is silent
+
   notice(text) { this.notices.push(text); }
 
   // ---- jobs: generators, one step per frame --------------------------------------------------------
@@ -258,7 +264,9 @@ export class World {
       portrait: images[`portrait${portrait}`] ? portrait : null,
     });
     for (;;) {
+      const { phase } = box;
       box.step(this.input);
+      if (phase === 'text' && box.phase !== 'text') this.sound(TEXT);
       if (box.done) break;
       yield;
     }
@@ -275,7 +283,7 @@ export class World {
     if (this.instant) return;
     this.dialog = speech;
     for (;;) {
-      speech.step(this.input);
+      if (speech.step(this.input)) this.sound(TEXT);
       if (speech.done || this.instant) break;         // instant: the scene was skipped while this box was open
       yield;
     }
@@ -357,6 +365,8 @@ export class World {
       case 30: g.hiddenProps.add(a[0]); return undefined;
       case 31: return this.pan(...a);
       case 33: this.camReturn = true; return undefined;
+      case 46: this.sound(a[0]); return undefined;
+      case 49: this.music = a[0]; return undefined;
       case 51: g.addCharacter(a[0], a[1], a[2], { spawned: true }); return undefined;
       case 52: g.npcs = g.npcs.filter(e => e !== this.entity(a[0])); return undefined;
       case 53: return this.moveTo(this.entity(a[0]), a[1], a[2], 1);
@@ -369,7 +379,7 @@ export class World {
       case 74: this.reload(); return undefined;
       case 75: return 'GOHAN';
       case 38: case 39: throw new Error('story warp outside the prototype');
-      // Audio, palettes, HUD and control locks: nothing to do here.
+      // Palettes, HUD and control locks: nothing to do here.
       default: return undefined;
     }
   }

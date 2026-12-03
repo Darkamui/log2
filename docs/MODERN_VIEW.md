@@ -32,7 +32,7 @@ Add `?dev=1` to the address for the classic view: the original GBA picture, the 
 | Life bars | Portrait with slanted bars; enemy bars and damage numbers after a hit |
 | Doors | A circle closes on the player and opens again |
 | Motion | Drawing is blended between game steps. Rules still run at the game's own rate |
-| Pause menu | Text speed, HD or pixel art, screen shake, history, choose start |
+| Pause menu | Text speed, volumes, HD or pixel art, screen shake, history, choose start |
 
 ## The art
 
@@ -78,4 +78,4 @@ Not tested: a real gamepad, and browsers other than Edge.
 
 - Speaker names that the text does not give (such as Chi-Chi) come from a small table: **proposed**.
 - The command `post16` in one character's script (sprite 33) is not understood. None of our starting points reaches it.
-- No sound, no saving, no maps beyond these five.
+- No saving, no maps beyond these five. Sound was added later: [SOUND.md](SOUND.md).

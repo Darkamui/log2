@@ -327,6 +327,8 @@ def scene(rom: Rom, zone: int, area: int, names) -> dict:
     tp, sp, ip, op = (rom.u32(e + k) for k in (0x10, 0x14, 0x18, 0x1C))
     d = {"map_index": i, "zone": zone, "area": area, "variants": nv, "flags": hex(rom.u32(e + 8)),
          "map_name_index": rom.u32(e + 12), "music_id": rom.u32(e + 0x24), "record": hex(e), "level_gates": ng}
+    if rom.ok(d["music_id"]):                                  # a script that picks the song
+        d["music"] = disasm(rom, d["music_id"], names)
     for off, key in ((0x28, "variation_script"), (0x30, "entry_script"), (0x34, "exit_script")):
         a = rom.u32(e + off)
         d[key] = disasm(rom, a, names) if rom.ok(a) else None

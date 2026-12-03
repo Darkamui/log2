@@ -131,7 +131,8 @@ The place-name strip shows only when the name changes. It stays 223 frames, then
 - **Blinks**: characters blink at random moments (up to 20 px).
 - **TV tile**: one animated tile in the house can be in a different phase.
 - **Status bar**: ours is a web page element, so it does not slide in.
-- **Not included**: sound, items, saving, menus, and story parts on other maps.
+- **Sound**: see [SOUND.md](SOUND.md).
+- **Not included**: items, saving, menus, and story parts on other maps.
 
 ## Remaster view (proposed)
 

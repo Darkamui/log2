@@ -203,6 +203,7 @@ export class Game {
       this.events.push({ type: 'attack', x: p.x, y: p.y });
       return;
     }
+    if (inp.bPressed && p.ep < g.ki.ep_cost) this.events.push({ type: 'noKi', x: p.x, y: p.y });
     if (inp.bPressed && p.ep >= g.ki.ep_cost) {   // no ki pose at 0 EP (observed)
       p.ep -= g.ki.ep_cost;
       p.state = 'ki'; p.timer = 0; p.anim.set(G.ki, g.ki.ticks, false);
@@ -296,7 +297,7 @@ export class Game {
     w.kx = (w.x - from.x) / d * hurt.knockback_px_per_frame; w.ky = (w.y - from.y) / d * hurt.knockback_px_per_frame;
     w.state = w.hp <= 0 ? 'dying' : 'hurt';
     w.timer = w.hp <= 0 ? 40 : hurt.frames;
-    this.events.push({ type: 'hit', x: w.x, y: w.y, amount, kind: w.kind, id: w.id });
+    this.events.push({ type: 'hit', x: w.x, y: w.y, amount, kind: w.kind, id: w.id, dead: w.hp <= 0 });
   }
 
   // Enemy contact damage. The player is unhittable for the whole hit reaction (inferred from +0x162).
@@ -364,6 +365,7 @@ export class Game {
       }
       case 'bite':
         w.timer++;
+        if (w.timer === 8) this.events.push({ type: 'lunge', x: w.x, y: w.y });
         if (w.timer === 8 && !w.bit && dist < 24) w.bit = this.hitPlayer(w, t.bite.damage_vs_gohan, dx, dy, dist);
         if (w.anim.done) { w.state = 'retreat'; w.timer = t.cycle.retreat_frames; }
         break;
@@ -408,6 +410,7 @@ export class Game {
         break;
       case 'bite':
         s.timer++;
+        if (s.timer === 8) this.events.push({ type: 'lunge', x: s.x, y: s.y });
         if (s.timer === 8 && !s.bit && dist < 24) s.bit = this.hitPlayer(s, t.strike.damage_vs_gohan, dx, dy, dist);
         if (s.anim.done) { s.state = 'rest'; s.timer = t.ai.strike_rest_frames; s.anim.set(G.idle, [8]); }
         break;

@@ -8,6 +8,8 @@ import { Input } from './input.js';
 import { UiRenderer } from './ui.js';
 import { OriginalRenderer } from './original.js';
 import { RemasterRenderer } from './remaster.js';
+import { Sound } from './sound.js';
+import { MENU, eventSounds, pan } from './sounds.js';
 
 const STEP_MS = 1000 / 59.7275; // GBA frame rate (observed)
 const ASPECT = [4 / 3, 2.4];    // window shapes the modern view fills; beyond them it is centred
@@ -16,7 +18,7 @@ const HIT_STOP = 3;             // steps the game stands still on a hit
 const $ = s => document.querySelector(s);
 
 // Saved settings of the modern view.
-const options = { speed: 'normal', hd: true, shake: true };
+const options = { speed: 'normal', hd: true, shake: true, music: 70, effects: 80 };
 try { Object.assign(options, JSON.parse(localStorage.getItem('log2-options') ?? '{}')); } catch { /* damaged entry: defaults */ }
 
 async function boot() {
@@ -40,8 +42,11 @@ async function boot() {
   const classicUi = dev && [new UiRenderer($('#original'), A.ui), new UiRenderer($('#remaster-ui'), A.ui, { scale: 4, left: 22, hd: true })];
   const stage = $('#stage'), view = $('#view'), ui = $('#ui');
   const hud = dev ? null : new Hud(ui, A, (x, y) => remaster.toScreen(x, y));
+  const sound = new Sound(options);
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => sound.unlock());
+  document.addEventListener('visibilitychange', () => sound.hide(document.hidden));
   const speech = dev ? null : new SpeechView(ui, A.ui);
-  const menu = dev ? null : new Menu(ui, { options, setOption, start: name => { reset(name); menu.show(null); }, skip: () => world.skip(), world: () => world });
+  const menu = dev ? null : new Menu(ui, { options, setOption, start: name => { reset(name); menu.show(null); }, skip: () => world.skip(), world: () => world, sound: name => heard(MENU[name]) });
 
   let start = STARTS[params.get('start')] ? params.get('start') : 'arrival';
   let world, defeated, pending = [];
@@ -58,6 +63,7 @@ async function boot() {
     options[name] = value;
     localStorage.setItem('log2-options', JSON.stringify(options));
     if (name === 'hd') setHd(value);
+    sound.volumes();
   }
   function setHd(on) {
     remaster.setHd(on);
@@ -116,17 +122,30 @@ async function boot() {
     const { game } = world;
     for (const e of [...game.actors(), ...game.projectiles, ...(game.cam ? [game.cam] : [])]) { e.rx = e.x; e.ry = e.y; }
   }
+  const soundLog = [];                                      // the last sounds, for the checks
+  function heard(id, where = 0) {
+    soundLog.push({ id, frame: world.frame });
+    if (soundLog.length > 200) soundLog.shift();
+    sound.play(id, where);
+  }
   function stepOnce(inp) {
     remember();
     world.step(inp);
     while (world.notices.length) notify(world.notices.shift());
+    for (const id of world.sounds.splice(0)) heard(id);
     if (!world.live) return;
-    for (const ev of world.game.events) pending.push({ ...ev });
+    const [left] = world.game.camera();
+    for (const ev of world.game.events) {
+      pending.push({ ...ev });
+      for (const id of eventSounds(ev)) heard(id, pan(ev.x, left + 120));
+    }
     for (const w of world.game.enemies) if (w.state === 'dying' && w.timer === 39) defeated++;
   }
   let skipped = 0;
   function draw(alpha = 1, dt = 1 / 60) {
     const { game } = world;
+    sound.setMusic(world.music);
+    sound.duck(!!menu?.open && menu.page !== 'title');
     if (dev) { drawClassic(); pending.length = 0; return; }
     view.classList.toggle('titled', menu.page === 'title');
     const shake = options.shake ? 1 : 0;
@@ -166,6 +185,7 @@ async function boot() {
   function loop(now) {
     const dt = Math.min(now - last, 250);
     last = now;
+    if (input.device === 'pad') sound.unlock();
     if (paused) acc = 0;
     else if (menu?.open) { acc = 0; held = null; skipped = 0; menu.step(input.sample(), input.labels); }
     else {
@@ -198,6 +218,7 @@ async function boot() {
     setOption,
     notify,
     get menu() { return menu; },
+    sound, soundLog,
     get original() { return original; },
     get remaster() { return remaster; },   // debug/review access
     get hd() { return remaster.hd; },

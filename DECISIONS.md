@@ -104,3 +104,13 @@ Evidence index: `docs/PHASE_1B_REPORT.md`, `docs/GATE_1B_REPRODUCIBILITY.md`. No
 | D059 | Executed | New dependency: `@fontsource-variable/nunito` 5.3.0 (OFL-1.1, exact, locked, served locally). New model file: RealESRGAN_x4plus_anime_6B (BSD-3-Clause), hash in `tools/ai/weights.sha256`. |
 | D060 | Executed | Server fix: HTTP/1.1 keep-alive and a longer queue in `tools/serve_prototype.py`. About 1,700 file requests overflowed the old queue of 5, which caused random page-load failures and probably the owner's "Assets missing" error (inferred). 12 of 12 loads are fine now. |
 | D061 | Proposed, approval required | Track D complete and verified (`docs/MODERN_VIEW.md`); bundle `reviews/prototype-d/`. The modern look is not approved until the owner says so. Suggested next: sound. |
+
+## Track E, 2026-12-02
+
+| ID | Status | Decision / evidence |
+|---|---|---|
+| D062 | Owner decision | "Go for sound": add the game's music and sounds. The owner did not comment on the Track D look, so D061 stays open. |
+| D063 | Executed | Own music player from format facts (`log2re/sound.py`, stdlib only). Byte-exact against the emulator: 44 of 44 songs, 133,961 ticks, 0 different. Rejected: recording the emulator (8-bit, no loop points); copying the unlicensed upstream code. |
+| D064 | Executed, owner to judge by ear | The prototype plays a clean 48 kHz mix of the same notes (`log2re/sound_clean.py`), 0.994–0.998 like the game below 2.5 kHz. Rejected: new instruments or a remix, because that would be a remake of a major asset. |
+| D065 | Executed | Music per map and story flags comes from the map table; scene sounds come from the scene scripts; fight, text and menu sounds were observed in the running game. No new dependency. Audio files stay in ignored folders. |
+| D066 | Proposed, approval required | Track E complete and verified (`docs/SOUND.md`); bundle `reviews/prototype-e/`. Ours, to be approved: crossfades, quieter music in the pause menu, gentle left/right placement, menu move sound, default volumes. |

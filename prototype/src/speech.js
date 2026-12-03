@@ -61,17 +61,18 @@ export class Speech {
     return this.plan.times.findIndex(t => t > this.t);
   }
 
+  // True when a press closed a finished page (the game makes a sound then).
   step(input = {}) {
-    if (this.lead > 0) { this.lead--; return; }
+    if (this.lead > 0) { this.lead--; return false; }
     const skim = !!input.b;
     if (input.aPressed || (skim && this.complete && ++this.held >= SKIM)) {
-      if (!this.complete) { this.t = this.plan.end; return; }
-      if (this.page + 1 >= this.pages.length) { this.done = true; return; }
-      this.page++;
-      this.open();
-      return;
+      if (!this.complete) { this.t = this.plan.end; return false; }
+      if (this.page + 1 >= this.pages.length) this.done = true;
+      else { this.page++; this.open(); }
+      return !!input.aPressed;
     }
     if (skim) this.t = this.plan.end;
     else if (!this.complete) this.t++;
+    return false;
   }
 }
