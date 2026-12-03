@@ -1,4 +1,4 @@
-import { loadAll, MAPS } from './assets.js';
+import { loadAll, MAPS, spriteKey } from './assets.js';
 import { World, STARTS } from './world.js';
 import { Speech } from './speech.js';
 import { SpeechView } from './speech_view.js';
@@ -27,7 +27,7 @@ async function boot() {
   let A;
   try {
     A = await loadAll();
-    A.keep = new Set(MAPS);
+    A.keep = new Set([...MAPS, STARTS.new.map]);
     await Promise.all([A.sprite('gohan'), ...[...A.keep].map(m => A.need(m))]);
   } catch (err) {
     status.textContent = `Assets missing: ${err.message}. Run python tools/build_prototype_assets.py first.`;
@@ -57,16 +57,27 @@ async function boot() {
     skip: () => world.skip(), world: () => world, sound: name => heard(MENU[name]),
   });
 
-  let start = STARTS[params.get('start')] ? params.get('start') : 'arrival';
+  let start = STARTS[params.get('start')] ? params.get('start') : dev ? 'arrival' : 'new';
   let world, defeated, slot = null, pending = [];             // slot: the save file in use
+  let waiting = false;
   let paused = false, freeze = 0, mode = (dev && localStorage.getItem('log2-mode')) || (dev ? 'split' : 'remaster');
   const saves = menu?.game.saves;
   function save(state) {
     if (!slot) return false;
     try { saves.write(slot, state); return true; } catch { return false; }       // a full or blocked store
   }
-  function begin(number) { slot = number; reset('arrival'); }
-  function load(number) { slot = number; reset('arrival', saves.read(number)); }
+  function begin(number) { slot = number; return go('new'); }
+  function load(number) { slot = number; return go('new', saves.read(number)); }
+  // Loads the first map behind a dark picture.
+  async function go(name, state = null) {
+    const map = state?.place.map ?? STARTS[name].map, who = [spriteKey((state ?? world.state).display(state?.active ?? 0).sprite)];
+    if (!A.ready(map, who)) {
+      waiting = true;
+      await A.need(map, who);
+      waiting = false;
+    }
+    reset(name, state);
+  }
   function quit() { slot = null; reset('free'); menu.show('title'); }
   function reset(name = start, state = null) {
     start = name;
@@ -150,6 +161,7 @@ async function boot() {
     world.step(inp);
     while (world.notices.length) notify(world.notices.shift());
     for (const id of world.sounds.splice(0)) heard(id);
+    pending.push(...world.effects.splice(0));
     if (!world.live) return;
     const [left] = world.game.camera();
     for (const ev of world.game.events) {
@@ -204,7 +216,8 @@ async function boot() {
     const dt = Math.min(now - last, 250);
     last = now;
     if (input.device === 'pad') sound.unlock();
-    if (paused) acc = 0;
+    view.classList.toggle('waiting', waiting);
+    if (paused || waiting) acc = 0;
     else if (menu?.open) { acc = 0; held = null; skipped = 0; menu.step(input.sample(), input.labels); }
     else {
       acc += dt;

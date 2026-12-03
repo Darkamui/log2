@@ -15,7 +15,7 @@ const FOOT = { x0: 3, x1: 12, y: 5 };
 // The player's wall body, anchor to anchor + (16, 8), upper bounds exclusive (measured against walls and rocks).
 const BODY = { w: 16, h: 8 };
 const SLIDE = 5;                                  // how far a blocked step looks sideways for a way round a corner (ours)
-const ROCK_HANDLER = 0x800f9a3;
+const ROCK_HANDLER = 0x800f9a3, BOULDER_HANDLER = 0x800f9c7;   // the second kind talks when it breaks
 const PUNCH_X = 14, PUNCH_Y = 10, PUNCH_SLACK = 5; // where a punch lands on a rock: matches the measured reach
 const HOP = 22;                                   // frames a dropped item takes to land (ours)
 
@@ -26,6 +26,11 @@ export class Bitmask {
   openRect(x1, y1, x2, y2) {
     for (let ty = y1 >> 3; ty < Math.ceil(y2 / 8); ty++) {
       for (let tx = x1 >> 3; tx < Math.ceil(x2 / 8); tx++) this.words[8 * ty + (tx >> 5)] |= 1 << (tx & 31);
+    }
+  }
+  closeRect(x1, y1, x2, y2) {
+    for (let ty = y1 >> 3; ty < Math.ceil(y2 / 8); ty++) {
+      for (let tx = x1 >> 3; tx < Math.ceil(x2 / 8); tx++) this.words[8 * ty + (tx >> 5)] &= ~(1 << (tx & 31));
     }
   }
   open(px, py) {
@@ -77,13 +82,13 @@ export class Game {
     this.frame = 0;
     this.events = [];
     const g = truth.gohan;
-    const hero = player.hero ?? { hp: g.stats.hp, maxHp: g.stats.hp, ep: g.stats.ep, maxEp: g.stats.ep };
+    this.hero = player.hero ?? { hp: g.stats.hp, maxHp: g.stats.hp, ep: g.stats.ep, maxEp: g.stats.ep };
     this.player = {
-      kind: 'gohan', x: player.x, y: player.y, facing: player.facing ?? DIR.DOWN, anim: new Anim(),
+      kind: player.kind ?? 'gohan', x: player.x, y: player.y, facing: player.facing ?? DIR.DOWN, anim: new Anim(),
       state: 'idle', timer: 0, flash: 0, kx: 0, ky: 0, moving: false,
     };
     for (const k of ['hp', 'maxHp', 'ep', 'maxEp']) {
-      Object.defineProperty(this.player, k, { enumerable: true, get: () => hero[k], set: v => { hero[k] = v; } });
+      Object.defineProperty(this.player, k, { enumerable: true, get: () => this.hero[k], set: v => { this.hero[k] = v; } });
     }
     const spawn = kind => M.scene.sprites.filter(s => s.type === 'enemy' && STAT_KIND[s.stat] === kind)
       .map((s, i) => this.makeEnemy(kind, s.pos[0], s.pos[1], i));
@@ -92,12 +97,13 @@ export class Game {
     this.npcs = [];           // talkable or scripted characters
     this.animals = [];        // ambient wanderers, no collision
     this.hiddenProps = new Set();
+    this.layersOff = new Set();   // map layers a script switched off
     this.cam = null;          // scripted camera: top-left of the 240x160 view
     this.playerVisible = true;
     this.clock = 0;           // drives the animated tiles; also runs while the story has control
     this.projectiles = [];
     // Breakable rocks: their sprite's lower half blocks. They hold items until they break.
-    this.rocks = (M.scene.items ?? []).filter(i => Number(i.handler) === ROCK_HANDLER).map(item => {
+    this.rocks = (M.scene.items ?? []).filter(i => [ROCK_HANDLER, BOULDER_HANDLER].includes(Number(i.handler))).map(item => {
       const prop = M.props.find(p => p.index === item.item_index);
       return prop && { item, prop: prop.index, x: prop.x, y: prop.y + prop.h / 2, w: prop.w, h: prop.h / 2, hits: item.count };
     }).filter(Boolean);
@@ -118,7 +124,7 @@ export class Game {
 
   // Characters block each other (inferred), unless the mover already overlaps one.
   onCharacter(x, y) {
-    return this.npcs.some(n => y + FOOT.y >= n.y - 8 && y + FOOT.y < n.y + 8
+    return this.npcs.some(n => !n.ghost && y + FOOT.y >= n.y - 8 && y + FOOT.y < n.y + 8
       && x + FOOT.x1 >= n.x && x + FOOT.x0 < n.x + 16);
   }
 
@@ -179,7 +185,8 @@ export class Game {
     this.stepPlayer(input);
     for (const w of this.wolves) this.stepWolf(w);
     for (const s of this.snakes) this.stepSnake(s);
-    for (const n of this.animals) this.stepAnimal(n);
+    for (const n of this.npcs) if (n.plan) this.stepPlan(n);
+    for (const n of this.animals) this.stepPlan(n);
     this.stepProjectiles();
     this.stepDrops();
   }
@@ -187,12 +194,16 @@ export class Game {
   // What keeps moving while dialogue or a story script has control: animated tiles and NPC blinking.
   tick() {
     this.clock++;
-    for (const n of this.npcs) if (!n.scripted) n.anim.step();
+    for (const n of this.npcs) {
+      if (n.flash > 0) n.flash--;
+      if (!n.scripted) n.anim.step();
+    }
   }
 
   // Frozen frame: no input, no enemies; events of the last live frame must not be replayed.
   freeze() {
     this.events.length = 0;
+    for (const n of this.npcs) if (n.plan && !n.scripted && n.anim.group === 1) this.rest(n);
     this.tick();
   }
 
@@ -203,7 +214,8 @@ export class Game {
       anim: new Anim(), alpha: 1, flash: 0, state: 'npc', ...extra,
     };
     this.rest(n);
-    if (n.animal) { n.home = [x, y]; n.leg = 0; n.pause = 10 + Math.floor(this.rng() * 40); }
+    if (n.plan?.length) Object.assign(n, { home: [x, y], leg: 0, pause: 10 + Math.floor(this.rng() * 40), turn: 0, timer: null });
+    else n.plan = null;
     (n.animal ? this.animals : this.npcs).push(n);
     return n;
   }
@@ -218,22 +230,59 @@ export class Game {
 
   // Ambient animals: straight 24-px legs at 0.75 px/frame with pauses of 6-50 frames (observed on
   // sprites 120 and 25). Which way they turn is random in the ROM too, so only the style is reproduced.
-  stepAnimal(n) {
-    n.anim.step();
+  // The list of things a character does over and over (scene data).
+  stepPlan(n) {
+    if (n.animal) n.anim.step();
+    if (n.scripted || !n.plan) return;
+    const [what, ...a] = n.plan[n.turn], next = () => { n.timer = null; n.turn = (n.turn + 1) % n.plan.length; };
+    switch (what) {
+      case 'face':
+      case 'wait':
+        n.timer ??= what === 'face' ? a[1] : a[0];
+        if (what === 'face') n.facing = a[0];
+        if (--n.timer <= 0) next();
+        break;
+      case 'walkTo':
+      case 'walkToAnimated': {
+        const [x, y, v] = a, dx = x - n.x, dy = y - n.y, step = Math.min(v / 256, Math.hypot(dx, dy));
+        if (!step) { this.rest(n); next(); break; }
+        this.faceToward(n, x, y);
+        const d = Math.hypot(dx, dy), nx = n.x + dx / d * step, ny = n.y + dy / d * step;
+        if (!n.animal && this.meetsPlayer(nx, ny)) { this.rest(n); break; }
+        n.x = nx; n.y = ny;
+        this.walking(n);
+        break;
+      }
+      default: if (/^wander|0x800d093/.test(what)) this.wander(n, a[0] / 256, a[1]);
+    }
+  }
+
+  walking(n) { if (n.anim.group !== 1) n.anim.set(1, [8, 8, 8, 8]); }
+
+  meetsPlayer(x, y) {
+    const p = this.player;
+    return this.playerVisible && Math.abs(p.x - x) < 14 && Math.abs(p.y - y) < 10 && Math.hypot(p.x - x, p.y - y) < 16;
+  }
+
+  wander(n, speed, area) {
     const [vx, vy] = DIR_VEC[n.facing];
     if (n.leg > 0) {
-      n.x += vx * 0.75; n.y += vy * 0.75;
+      if (!n.animal && this.meetsPlayer(n.x + vx * speed, n.y + vy * speed)) { this.rest(n); return; }
+      if (!n.animal) this.walking(n);
+      n.x += vx * speed; n.y += vy * speed;
       if (--n.leg === 0) { n.pause = this.rng() < 0.5 ? 1 : 6 + Math.floor(this.rng() * 44); if (n.pause > 1) this.rest(n); }
       return;
     }
     if (--n.pause > 0) return;
     if (this.rng() < 0.5) n.facing = Math.floor(this.rng() * 4);
     const [dx, dy] = DIR_VEC[n.facing];
-    const near = Math.abs(n.x + dx * 24 - n.home[0]) <= 72 && Math.abs(n.y + dy * 24 - n.home[1]) <= 72;
+    const tx = n.x + dx * 24, ty = n.y + dy * 24;
+    const near = area ? tx >= area[0] && tx <= area[2] && ty >= area[1] && ty <= area[3]
+      : Math.abs(tx - n.home[0]) <= 72 && Math.abs(ty - n.home[1]) <= 72;
     const clear = n.flies || [8, 16, 24].every(k => this.walk.open(n.x + dx * k + 8, n.y + dy * k + 4));
     if (!near || !clear) { n.facing = Math.floor(this.rng() * 4); n.pause = 6; this.rest(n); return; }
-    n.leg = 32;
-    if (n.anim.group !== 1) n.anim.set(1, [8, 8, 8, 8]);
+    n.leg = Math.round(24 / speed);
+    this.walking(n);
   }
 
   stepPlayer(inp) {
@@ -301,13 +350,12 @@ export class Game {
         this.damageEnemy(w, roll(this.rng, this.truth.gohan.attack.damage_vs_wolf), p);
       }
     }
-    this.hitRock(p);
+    const [vx, vy] = DIR_VEC[p.facing], x = p.x + 8 + vx * PUNCH_X, y = p.y + 4 + vy * PUNCH_Y, s = PUNCH_SLACK;
+    this.hitRock(this.rocks.find(o => x + s > o.x && x - s < o.x + o.w && y + s > o.y && y - s < o.y + o.h));
   }
 
   // Each punch takes one of the rock's hits (observed). Ki shots do nothing to rocks (observed).
-  hitRock(p) {
-    const [vx, vy] = DIR_VEC[p.facing], x = p.x + 8 + vx * PUNCH_X, y = p.y + 4 + vy * PUNCH_Y, s = PUNCH_SLACK;
-    const r = this.rocks.find(o => x + s > o.x && x - s < o.x + o.w && y + s > o.y && y - s < o.y + o.h);
+  hitRock(r) {
     if (!r || !this.canBreak(r)) return;
     const at = { x: r.x + r.w / 2 - 8, y: r.y + r.h / 2 };
     if (--r.hits > 0) { this.events.push({ type: 'rockHit', ...at }); return; }
@@ -357,6 +405,7 @@ export class Game {
     const k = this.truth.gohan.ki_projectile;
     const [vw, vh] = this.view, [cx, cy] = this.camera(vw, vh);
     for (const s of this.projectiles) {
+      if (s.shown) continue;                       // only part of a scene
       if (s.hold > 0) { if (--s.hold <= 0) s.dead = true; continue; }
       s.x += s.vx; s.y += s.vy; s.age++;
       // Gone once the 16x16 picture is fully outside the view (observed for 3 facings on the GBA).
@@ -365,6 +414,13 @@ export class Game {
       if (!this.shots.open(s.x, s.y + 6)) {
         s.hold = k.on_block_hold_frames;
         this.events.push({ type: 'burst', x: s.x, y: s.y });
+        continue;
+      }
+      const boulder = this.rocks.find(r => r.item.dialog && s.x > r.x && s.x < r.x + r.w && s.y + 6 > r.y - r.h && s.y + 6 < r.y + r.h);
+      if (boulder) {
+        s.dead = true;
+        this.events.push({ type: 'burst', x: s.x, y: s.y });
+        this.hitRock(boulder);
         continue;
       }
       for (const w of this.enemies) {

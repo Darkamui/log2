@@ -223,7 +223,7 @@ check('the Goku scene updates the story flags', r.flags.includes(25) && !r.flags
 
 // The same scene, every frame against the emulator, with A pressed every 40 frames. Allowed differences: one animated
 // tile whose phase differs, random eye blinks (at most 20 pixels), and at most 24 pixels of half-erased letters that
-// the GBA shows on the frame a page turns.
+// the GBA shows on the frame a page turns (there a blink can come on top: 44).
 r = await G(async () => {
   T.start('goku');
   const w = __game.world; w.job = null; w.black = 0; w.nameIndex = 207;
@@ -236,7 +236,7 @@ r = await G(async () => {
     const ref = await T.load(`/.build/log2re/dialogs/scene/${String(k).padStart(4, '0')}.png`), mine = T.screen();
     const n = T.diff(mine, ref, [0, 0, 240, 160]) - T.diff(mine, ref, [56, 0, 64, 24]);
     if (n === 0) exact++;
-    if (n > 24) worst.push([k, n]);
+    if (n > (k % 40 === 39 ? 44 : 24)) worst.push([k, n]);
   }
   return { frames: SCENE, exact, worst: worst.slice(0, 5) };
 });
@@ -249,7 +249,7 @@ r = await G(() => {
   res.barrier = T.play().seen.map(b => b.y);
   T.start('free'); T.place('z2a6', 270, 230, 1); __game.step(1, {}); __game.step(1, { a: true });
   const sign = T.play();
-  res.sign = { map: __game.state().map, boxes: sign.seen.length, ended: sign.ended };
+  res.sign = { boxes: sign.seen.length, to: __game.world.loading ?? __game.state().map };
   // Dialogue freezes the enemies.
   T.start('free'); T.place('z2a6', 270, 230, 1); __game.step(1, {});
   const pos = () => JSON.stringify(__game.state().wolves.concat(__game.state().snakes));
@@ -268,7 +268,7 @@ r = await G(() => {
   return res;
 });
 check('barrier note is shown in the middle (box_y 80)', r.barrier.length === 1 && r.barrier[0] === 80, r.barrier);
-check('the sign answers and stays inside the prototype', r.sign.map === 'z2a6' && r.sign.ended, r.sign);
+check('the sign leads to the map you fly over', r.sign.to === 'z6a99', r.sign);
 check('dialogue freezes enemies', r.frozen, r.frozen);
 check('talking turns the character to the player', r.talk && r.talk.open && r.talk.facing === 0, r.talk);
 

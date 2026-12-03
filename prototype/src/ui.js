@@ -36,6 +36,10 @@ export class UiRenderer {
     const { g, scale } = this;
     g.setTransform(scale, 0, 0, scale, this.left * scale, 0);
     g.imageSmoothingEnabled = this.smooth;
+    if (world.shade) {
+      g.fillStyle = `rgba(${world.shade.color},${world.shade.amount})`;
+      g.fillRect(-this.left, 0, 240 + this.left * 2, 160);
+    }
     if (world.banner) this.drawBanner(world.banner);
     if (world.black > 0) {
       g.fillStyle = `rgba(0,0,0,${world.black})`;

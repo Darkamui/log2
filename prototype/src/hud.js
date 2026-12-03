@@ -1,10 +1,10 @@
 // Everything the modern view shows around the picture: life and ki, enemy bars, damage numbers, place name,
 // scene bars, prompts and the door transition. Our own design (docs/MODERN_VIEW.md); it only reads the game.
 import { el, replay } from './dom.js';
+import { HEROES } from './state.js';
 import { Bar, EnemyBars } from './bars.js';
 import { drawFace } from './speech_view.js';
 
-const PLAYER_PORTRAIT = 60;
 
 function meter(cls) {
   const trail = el('i', 'trail'), fill = el('i', 'fill');
@@ -19,8 +19,9 @@ export class Hud {
     this.face = el('canvas', 'mini');
     this.hp = meter('hp'); this.ep = meter('ep');
     this.hpText = el('span', 'num'); this.epText = el('span', 'num');
+    this.who = el('b', 'who');
     this.status = el('section', 'status', el('div', 'frame-face', this.face),
-      el('div', 'bars', el('b', 'who', 'Gohan'),
+      el('div', 'bars', this.who,
         el('div', 'row', el('span', 'lab', 'Life'), this.hp.root, this.hpText),
         el('div', 'row', el('span', 'lab', 'Ki'), this.ep.root, this.epText)));
     this.layer = el('div', 'layer');                       // enemy bars and numbers, in map coordinates
@@ -33,8 +34,9 @@ export class Hud {
     this.skipText = el('span');
     this.skip = el('div', 'skip', this.skipRing, this.skipText);
     this.iris = el('div', 'iris');
+    this.shade = el('div', 'iris');
     this.hurt = el('div', 'hurt');
-    root.append(this.hurt, this.layer, this.hint, this.status, this.letterbox, this.iris, this.place, this.skip);
+    root.append(this.hurt, this.layer, this.hint, this.status, this.letterbox, this.shade, this.iris, this.place, this.skip);
     this.reset();
   }
 
@@ -83,9 +85,11 @@ export class Hud {
     this.events(events);
 
     // Life and ki.
-    if (this.faceHd !== hd) {
-      this.faceHd = hd;
-      drawFace(this.face, (hd && this.A.ui.hdImages ? this.A.ui.hdImages : this.A.ui.images)[`portrait${PLAYER_PORTRAIT}`]);
+    const { portrait } = world.state.display(), face = `${hd}:${portrait}`;
+    if (this.faceShown !== face) {
+      this.faceShown = face;
+      this.who.textContent = HEROES[world.state.active];
+      drawFace(this.face, (hd && this.A.ui.hdImages ? this.A.ui.hdImages : this.A.ui.images)[`portrait${portrait}`]);
     }
     this.hpBar.update(p.hp / p.maxHp, dt); this.epBar.update(p.ep / p.maxEp, dt);
     for (const [bar, m] of [[this.hpBar, this.hp], [this.epBar, this.ep]]) { scale(m.fill, bar.value); scale(m.trail, bar.trail); }
@@ -127,6 +131,9 @@ export class Hud {
     this.skipRing.style.setProperty('--p', skip);
 
     // Doors close and open in a circle around the player; a skipped scene and the first picture just fade.
+    const tint = menu ? null : world.shade ?? (world.flare && { color: world.flare.color, amount: world.flare.left / world.flare.total });
+    this.shade.style.display = tint ? '' : 'none';
+    if (tint) this.shade.style.background = `rgba(${tint.color},${tint.amount})`;
     const black = menu ? 0 : world.black, iris = !world.skipping;
     this.iris.style.display = black > 0 ? '' : 'none';
     if (black > 0) {

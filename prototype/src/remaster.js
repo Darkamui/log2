@@ -466,8 +466,8 @@ export class RemasterRenderer {
   }
 
   applyLook() {
-    const look = this.view.M.indoor ? INDOOR : OUTDOOR, flat = this.flat;
-    this.scene.background.set(look.back);
+    const { indoor, small } = this.view.M, look = indoor ? INDOOR : OUTDOOR, flat = this.flat;
+    this.scene.background.set(small ? '#000000' : look.back);
     this.ambient.color.set(flat ? '#ffffff' : look.ambient[0]);
     this.ambient.intensity = Math.PI * (flat ? 1 : look.ambient[1]);
     this.sun.color.set(look.sun[0]);
@@ -475,7 +475,7 @@ export class RemasterRenderer {
     this.shared.uClouds.value = flat ? 0 : look.clouds;
     this.bloom.enabled = this.grade.enabled = !flat;
     this.grade.uniforms.vignette.value = look === INDOOR ? 0.3 : 0.22;
-    for (const p of [this.pollen, this.sparks, this.dust]) p.points.visible = !flat;
+    for (const p of [this.pollen, this.sparks, this.dust]) p.points.visible = !flat && !(small && p === this.pollen);
     for (const s of this.view.shafts) s.m.visible = !flat;
   }
 
@@ -592,7 +592,7 @@ export class RemasterRenderer {
 
   handleEvents(events) {
     for (const ev of events) {
-      this.shake = Math.max(this.shake, SHAKE[ev.type] ?? 0);
+      this.shake = Math.max(this.shake, ev.type === 'quake' ? Math.min(4, 1 + ev.frames / 20) : SHAKE[ev.type] ?? 0);
       if (ev.type === 'hit' || ev.type === 'burst') {
         const x = ev.x + 8, z = ev.y + 2;
         for (let i = 0; i < 26; i++) {
@@ -745,7 +745,7 @@ export class RemasterRenderer {
       m.mesh.position.set(ex + f.x + f.w / 2, gap, bottom);
       m.mesh.scale.set(f.w, f.h, 1);
       m.mesh.renderOrder = spriteOrder(ey);
-      mat.emissive.set(e.kind === 'gohan' ? '#ff5a48' : '#ffffff').multiplyScalar(e.flash ? (e.flash / 20) * 0.8 : 0);
+      mat.emissive.set(e === game.player ? '#ff5a48' : '#ffffff').multiplyScalar(e.flash ? (e.flash / 20) * 0.8 : 0);
       mat.userData.rim.value.set(...(this.hd && f.hdImg && !this.flat ? [f.w, f.h] : [0, 0]));
       mat.userData.feet.value = this.hd && f.hdImg && !gap ? f.h : 0;
       const a = e.alpha ?? 1;

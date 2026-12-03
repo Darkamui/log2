@@ -41,8 +41,8 @@ export function schedule(page, rate) {
 }
 
 export class Speech {
-  constructor({ text, speaker, portrait = null, center = false, speed = 'normal', follows = false }) {
-    const { name, body } = splitSpeaker(text, speaker);
+  constructor({ text, speaker, name: known = null, portrait = null, center = false, speed = 'normal', follows = false }) {
+    const { name, body } = splitSpeaker(text, speaker, known);
     Object.assign(this, { text, speaker, name, portrait, center, narrator: speaker === 0 });
     this.pages = paginate(body);
     this.rate = SPEEDS[speed] ?? SPEEDS.normal;

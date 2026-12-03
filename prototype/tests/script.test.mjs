@@ -36,6 +36,6 @@ test('waiting in a condition, unknown calls, unknown ops and endless loops are e
   const h = host({ 69: function* () { yield; } });
   assert.throws(() => runNow([[0, 'push', 1], [2, 'call', 69, 'x'], [4, 'end']], h));
   assert.throws(() => runNow([[0, 'call', 250, 'x']], host()));
-  assert.throws(() => runNow([[0, 'post16', 1, 2]], host()));
+  assert.throws(() => runNow([[0, 'bad', 1]], host()));
   assert.throws(() => runNow([[0, 'jump', 0]], host()));
 });

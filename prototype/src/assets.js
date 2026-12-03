@@ -107,10 +107,34 @@ export class MapAsset {
     this.seq = {};                                     // layer -> its animated sequences
     for (const q of this.anim.sequences) (this.seq[q.layer] ??= []).push(q);
     this.layers = this.images.map((img, i) => (this.meta.effects?.some(f => f.layer === i) ? null : img));
-    this.indoor = this.scene.map_name_index === 207;   // the two house interiors
     this.scriptedProps = removableProps(this.scene);
     this.baked = new Map();
     this.pix = new Map();
+  }
+  // Rooms and caves: most of the edge is the black void, and so is a good part of the map (sampled every 8 px).
+  get indoor() { return this.isIndoor ??= this.small || this.voidShare() > 0.5; }
+  get small() { return this.meta.width <= 240 && this.meta.height <= 160; }       // one screen: story pictures
+  voidShare() {
+    const w = this.meta.width >> 3, h = this.meta.height >> 3, c = document.createElement('canvas');
+    Object.assign(c, { width: w, height: h });
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingEnabled = false;
+    for (let i = this.layers.length - 1; i >= 0; i--) {
+      const l = this.layers[i];
+      if (l && l.width >= this.meta.width && l.height >= this.meta.height) g.drawImage(l, 0, 0, w * 8, h * 8, 0, 0, w, h);
+    }
+    const { data } = g.getImageData(0, 0, w, h);
+    let edge = 0, edgeDark = 0, dark = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4, black = Math.max(data[i], data[i + 1], data[i + 2]) < 24;
+        dark += black;
+        if (x && y && x < w - 1 && y < h - 1) continue;
+        edge++;
+        edgeDark += black;
+      }
+    }
+    return dark / (w * h) < 0.1 ? 0 : edgeDark / edge;
   }
   phaseCount(layer) { return (this.seq[layer] ?? []).reduce((n, q) => n * q.phases.length, 1); }
   // Phase of one sequence at a map clock (frames since the map was entered).
@@ -207,7 +231,7 @@ async function loadUi(hd) {
     ...Object.fromEntries(Object.keys(banner.files).map(n => [`banner${n}`, `banner_${n}`])),
   };
   const set = async dir => Object.fromEntries(await Promise.all(
-    Object.entries(files).map(async ([k, f]) => [k, await loadImage(`${ASSET_ROOT}${dir}/${f}.png`)])));
+    Object.entries(files).map(async ([k, f]) => [k, await loadImage(`${ASSET_ROOT}${dir}/${f}.png`).catch(e => { if (dir === 'ui') throw e; return loadImage(`${ASSET_ROOT}ui/${f}.png`); })])));
   return { font, meta, banner, images: await set('ui'), hdImages: hd ? await set('hd/ui') : null };
 }
 

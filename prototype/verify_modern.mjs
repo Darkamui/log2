@@ -69,6 +69,8 @@ for (const map of MAPS) {
 const story = await page.evaluate(async maps => {
   const { World, STARTS } = await import('./src/world.js');
   const A = __game.assets, jobs = [];
+  A.keep = new Set([...A.keep, 'z6a99', 'z2a1-v2']);                    // scenes that lead out of the five maps
+  await Promise.all(['z6a99', 'z2a1-v2'].map(m => A.need(m)));
   for (const map of maps) {
     const { triggers, sprites } = A.maps[map].scene;
     triggers.forEach((def, i) => { if (def.type === 'script' || def.type === 'dialog') jobs.push({ map, kind: 'trigger', i }); });

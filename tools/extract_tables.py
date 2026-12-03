@@ -22,6 +22,8 @@ STATS, STAT_COUNT = 0x086D56AC, 109
 AI, AI_COUNT = 0x086D5194, 152
 ATTACKS, ATTACK_COUNT = 0x086DB2CC, 16
 QUESTS, QUEST_COUNT = 0x086D68DC, 43
+GROWTH = 0x081D95F0
+NAMES, NAME_FIRST, NAME_LAST = 0x080E2B2C, 187, 259       # place names: text pointers; number 221 shows nothing
 
 # Behaviour tree nodes, by their first non-null function. p: a number, c: a child, n: a counted list of children.
 NODES = {
@@ -81,14 +83,23 @@ def display(rom: Rom) -> list[dict]:
             for i in range(22)]
 
 
-def maps(rom: Rom) -> list[dict]:
+def growth(rom: Rom) -> list[dict]:
+    """What a party member gains per level, in 1/256: [lowest, highest]."""
+    return [{k: [rom.u16(GROWTH + 12 * i + 4 * n), rom.u16(GROWTH + 12 * i + 4 * n + 2)] for n, k in enumerate(("str", "pow", "end"))}
+            for i in range(6)]
+
+
+def maps(rom: Rom, names) -> list[dict]:
     out = []
     for i in range(MAP_COUNT):
         e = MAP_TABLE + i * MAP_STRIDE
+        name = rom.u32(e + 12)                       # a name number, or a script that picks one
+        if rom.ok(name):
+            name = disasm(rom, name, names)
         for v in range(rom.u8(e + 2)):
             m = rom.u32(rom.u32(e + 0x2C) + 4 * v)
             out.append({"index": i, "zone": rom.u8(e), "area": rom.u8(e + 1), "variant": v + 1,
-                        "spawn": [rom.s16(m + 0x30), rom.s16(m + 0x32)], "name": rom.u32(e + 12)})
+                        "spawn": [rom.s16(m + 0x30), rom.s16(m + 0x32)], "name": name})
     return out
 
 
@@ -109,8 +120,9 @@ def tables(rom: Rom) -> dict:
         quests.append({"priority": rom.u32(a), "open": scripts[0], "done": scripts[1], "name": rom.u32(a + 12)})
     return {"rom_sha256": ROM_SHA256, "party": party(rom), "display": display(rom),
             "abilities": [rom.b[ABILITIES + 16 * i - BASE:ABILITIES + 16 * i + 16 - BASE].hex() for i in range(14)],
-            "exp": [rom.u32(EXP + 4 * i) for i in range(50)], "stats": stats, "ai": ai, "attacks": attacks,
-            "quests": quests, "maps": maps(rom)}
+            "exp": [rom.u32(EXP + 4 * i) for i in range(50)], "growth": growth(rom), "stats": stats, "ai": ai, "attacks": attacks,
+            "quests": quests, "maps": maps(rom, names),
+            "names": {i: rom.cstr(rom.u32(NAMES + 4 * (i - NAME_FIRST))) for i in range(NAME_FIRST, NAME_LAST + 1) if i != 221}}
 
 
 def main() -> int:

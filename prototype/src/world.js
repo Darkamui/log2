@@ -5,11 +5,11 @@ import { spriteKey } from './assets.js';
 import { Game, DIR, DIR_VEC } from './game.js';
 import { DialogBox, Banner } from './dialog.js';
 import { Speech } from './speech.js';
-import { PLACES } from './labels.js';
+import { call } from './calls.js';
 import { run, runNow } from './script.js';
 import { TEXT } from './sounds.js';
 import { useBonus } from './items.js';
-import { State } from './state.js';
+import { HEROES, State } from './state.js';
 
 // Warp timelines, frames since the door fired: the game's own (observed), and the quicker modern one. Both walk the
 // player 16 px out of the door, so they end in the same state.
@@ -29,6 +29,7 @@ const KEY = ['down', 'up', 'left', 'right'];
 // Proposed entry points (the ROM has one long story; these drop the player next to each scripted scene).
 const BASE = [0, 1, 2, 8];
 export const STARTS = {
+  new: { label: 'New game', map: 'z1a4', at: [120, 104], facing: 0, flags: [], fade: false, hidden: true },
   arrival: { label: 'Arrival in the forest', map: 'z2a6', at: [280, 284], facing: 0, flags: [...BASE, 11, 12], fade: true },
   phone: { label: 'Phone call at home', map: 'z2a20', at: [120, 330], facing: 1, flags: [...BASE, 10], fade: true },
   goku: { label: 'Goku returns (go inside)', map: 'z2a1', at: [612, 564], facing: 1, flags: [...BASE, 11, 12, 24, 28], fade: true },
@@ -36,11 +37,6 @@ export const STARTS = {
 };
 
 const inside = ([x1, y1, x2, y2], p) => p.x >= x1 && p.x < x2 && p.y >= y1 && p.y < y2;
-
-function hasWarp(x) {
-  if (Array.isArray(x)) return (x[1] === 'call' && (x[2] === 38 || x[2] === 39)) || x.some(hasWarp);
-  return !!x && typeof x === 'object' && Object.values(x).some(hasWarp);
-}
 
 const PEACEFUL = new Set(['z2a20', 'z2a21']);      // no punching or ki inside houses (observed)
 
@@ -62,6 +58,11 @@ export class World {
     this.state = state ?? new State(A.tables, { flags: s.flags });
     this.save = save;
     this.dialog = null; this.banner = null; this.black = 0;
+    this.shade = null;                    // {color 'r,g,b', amount 0..1}: what a scene lays over the picture
+    this.effects = [];                    // things to show that the scenes make, taken out by main.js
+    this.batch = null;                    // commands for characters being collected, see calls.js
+    this.restorable = false;              // the next map change by script can be undone
+    this.kept = null;                     // the map to come back to
     this.notices = [];
     this.sounds = [];                     // sound numbers to play now, taken out by main.js
     this.music = null;                    // song number
@@ -71,6 +72,7 @@ export class World {
     this.host = { call: (n, args) => this.call(n, args) };
     const at = state?.place ?? { map: s.map, x: s.at[0], y: s.at[1], facing: s.facing };
     this.enter(at.map, { x: at.x, y: at.y, facing: at.facing });
+    if (s.hidden && !state?.place) this.game.playerVisible = false;       // only a voice so far
     if (state?.place || s.fade) { this.black = 1; this.job = this.fadeIn(false); } else this.nameIndex = this.mapName();
   }
 
@@ -79,34 +81,44 @@ export class World {
   get bag() { return this.state.bag; }
 
   mapName() {
-    const i = this.game.M.scene.map_name_index;
-    return i >= 0x8000000 ? 203 : i;      // one record holds a pointer; the game shows name 203 there (observed)
+    const { name } = this.A.tables.maps.find(m => m.index === this.game.M.scene.map_index);
+    return Array.isArray(name) ? runNow(name, this.host) : name;
   }
+  placeName() { return this.A.tables.names[this.mapName()] ?? ''; }
+
+  // The picture set of a party member.
+  look(slot = this.state.active) { return spriteKey(this.state.display(slot).sprite); }
 
   // ---- map loading -------------------------------------------------------------------------------
-  enter(name, player) {
+  enter(name, player, { cutscene = false } = {}) {
     this.mapId = name;
     const M = this.A.maps[name];
     this.A.used(name);
     this.state.visited.add(M.scene.map_index);
     player.hero = this.state.hero;
+    player.kind = this.look();
     this.game = new Game({ truth: this.A.truth, M, player, view: this.modern ? VIEW : undefined });
     this.game.canBreak = rock => this.test(rock.item.condition);          // e.g. a level gate; looked at per hit (inferred)
     this.game.onBreak = rock => {
       this.broken = rock;                  // where op 92 puts its item
       if (rock.item.script) runNow(rock.item.script, this.host);
+      else if (rock.item.dialog) this.queued = rock.item.dialog;
     };
+    this.queued = null;
     this.camReturn = false;
-    for (const s of M.scene.sprites) {
+    this.game.playerVisible = !cutscene;
+    for (const s of cutscene ? [] : M.scene.sprites) {
       const sprite = this.A.sprites[spriteKey(s.sprite)];
       if (s.type === 'enemy' || !sprite || !this.test(s.condition)) continue;
-      if (s.type === 'npc') this.game.addCharacter(s.sprite, s.pos[0], s.pos[1], { dialog: s.dialog });
-      else this.game.addCharacter(s.sprite, s.pos[0], s.pos[1], { animal: true, flies: s.sprite === 25 });
+      const plan = s.behaviours, x = s.pos[0], y = s.pos[1], moves = /^wander|^walk|0x800d093/.test(plan?.[0]?.[0]);
+      if (s.type === 'npc') this.game.addCharacter(s.sprite, x, y, { dialog: s.dialog, plan });
+      else if (moves) this.game.addCharacter(s.sprite, x, y, { animal: true, flies: s.sprite === 25, plan });
+      else this.game.addCharacter(s.sprite, x, y, { ghost: true, plan });
     }
     const defs = [...M.scene.triggers, ...(M.scene.variant_maps[M.scene.variant]?.doors ?? [])];
     this.triggers = defs.map(def => ({ def, enabled: false, fired: false, inside: false }));
-    this.music = M.scene.music ? runNow(M.scene.music, this.host) : M.scene.music_id;
-    if (M.scene.entry_script) runNow(M.scene.entry_script, this.host);
+    if (!cutscene) this.music = M.scene.music ? runNow(M.scene.music, this.host) : M.scene.music_id;
+    if (M.scene.entry_script && !cutscene) runNow(M.scene.entry_script, this.host);
     this.reload();
   }
 
@@ -142,15 +154,34 @@ export class World {
       this.game.step(PEACEFUL.has(this.mapId) ? { ...input, aPressed: false, bPressed: false } : input);
       this.live = true;
       for (const ev of this.game.events) if (ev.type === 'pickup') Object.assign(ev, useBonus(ev.item, this.game.player) ?? this.store(ev.item));
-      this.job = this.touch(input);
+      this.job = this.queue() ?? this.touch(input);
     }
+    if (!this.job && this.shade) {         // a scene that ended dark
+      this.shade.amount -= 1 / 16;
+      if (this.shade.amount <= 0) this.shade = null;
+    }
+    if (this.flare && --this.flare.left <= 0) this.flare = null;
     if (this.camReturn) this.easeCamera();
+  }
+
+  // What a broken thing has to say.
+  queue() {
+    const d = this.queued;
+    if (!d) return null;
+    this.queued = null;
+    this.scene = { cinematic: true, npc: null };
+    return this.play(d, { x: -1, y: -1 });
+  }
+
+  lose(id, n) {
+    this.bag[id] = Math.max(0, (this.bag[id] ?? 0) - n);
+    if (!this.bag[id]) delete this.bag[id];
   }
 
   store(id) { this.bag[id] = (this.bag[id] ?? 0) + 1; return { what: 'bag', amount: 1 }; }
 
   endJob() {
-    this.job = this.scene = null;
+    this.job = this.scene = this.batch = null;
     if (this.game.cam) this.camReturn = true;
   }
 
@@ -221,14 +252,12 @@ export class World {
   // Nothing is healed (observed). Only this place, the party, flags and items are kept.
   *savePoint() {
     const { game: g, state } = this, p = g.player;
-    state.place = { map: this.mapId, x: p.x, y: p.y, facing: p.facing, name: PLACES[this.mapName()] ?? '' };
+    state.place = { map: this.mapId, x: p.x, y: p.y, facing: p.facing, name: this.placeName() };
     const kept = this.save ? this.save(state) : false;
     this.scene = { cinematic: false, npc: null };
     const text = kept ? 'Game saved!' : 'This run has no save file, so nothing was saved.';
     yield* this.play({ slots: { 0: { mode: 1, next: 1, character: 0, text, format: { center: true } }, 1: { end: true } } }, { x: -1, y: -1 });
   }
-
-  *idle() { this.game.rest(this.game.player); }
 
   // Triggers that fire by standing or moving somewhere.
   touch(input) {
@@ -255,7 +284,6 @@ export class World {
   }
 
   fire({ def }) {
-    if (hasWarp(def.dialog ?? def.script)) { this.notice('This part of the story leads outside this prototype.'); return this.idle(); }
     if (def.type !== 'script' && def.type !== 'dialog') return null;
     this.scene = { cinematic: !/^press/.test(def.activation), npc: null };
     return def.type === 'script' ? this.playScript(def.script) : this.play(def.dialog, { x: -1, y: -1 });
@@ -267,7 +295,9 @@ export class World {
 
   // ---- jobs: generators, one step per frame --------------------------------------------------------
   *playScript(script) {
-    yield* run(script, this.host);
+    const value = yield* run(script, this.host);
+    if (this.batch) { const it = call(this, 64, []); if (it) yield* it; }      // a batch nobody closed
+    return value;
   }
 
   *play(dialog, dir, npc = null) {
@@ -278,7 +308,8 @@ export class World {
       const s = dialog.slots[id];
       if (!s) break;
       if (s.end) { if (npc) npc.talk = s.next_talk_slot ?? npc.talk; break; }
-      const value = s.script ? yield* run(s.script, this.host) : undefined;
+      if (s.mode === 5) { yield* this.play(s.table, dir); id = s.next; continue; }      // another dialog inside this one
+      const value = s.script ? yield* this.playScript(s.script) : undefined;
       if (s.mode === 0) { id = value ?? s.next; continue; }
       if (owed) yield;
       owed = true;
@@ -289,9 +320,10 @@ export class World {
   }
 
   *say(slot, dir, text) {
-    const { font, meta, images } = this.A.ui, who = slot.character;
-    const portrait = who === 0 ? null : who < 8 ? meta.active_portrait : who;
-    if (this.modern) { yield* this.speak(who, portrait, text); return; }
+    const { font, images } = this.A.ui, who = slot.character;
+    const member = who > 0 && who < 8 ? (who === 1 ? this.state.active : who - 2) : null;
+    const portrait = who === 0 ? null : member === null ? who : this.state.display(member).portrait;
+    if (this.modern) { yield* this.speak(who, portrait, text, member === null ? null : HEROES[member]); return; }
     this.banner?.close();
     const box = this.dialog = new DialogBox({
       font, text, speaker: who, dir, boxY: slot.format?.box_y, center: !!slot.format?.center,
@@ -308,10 +340,10 @@ export class World {
     yield;
   }
 
-  *speak(speaker, portrait, text) {
+  *speak(speaker, portrait, text, name) {
     const speech = new Speech({
       text, speaker, portrait: this.A.ui.images[`portrait${portrait}`] ? portrait : null,
-      speed: this.options.speed, follows: this.frame - this.spoke <= 8,
+      name, speed: this.options.speed, follows: this.frame - this.spoke <= 8,
     });
     this.history.push({ name: speech.name, text: speech.pages.join(' ') });
     if (this.instant) return;
@@ -353,12 +385,72 @@ export class World {
     return pick ? this.A.mapName(zone, area, runNow(pick, this.host) ?? 1) : first;
   }
 
-  // Waits until a map is loaded.
+  // A scene takes the player to another map; the scene goes on there.
+  *travel([zone, area, variant, x, y], { cutscene = false, out = 0, in: back = 0 } = {}) {
+    const name = this.A.mapName(zone, area, variant);
+    if (!name) throw new Error(`no map ${zone}/${area}/${variant}`);
+    if (out) yield* this.fadeTo('0,0,0', out, 1);
+    if (cutscene && this.restorable) {
+      this.kept = { game: this.game, mapId: this.mapId, triggers: this.triggers, music: this.music, active: this.state.active };
+    }
+    this.restorable = false;
+    yield* this.load(name);
+    this.enter(name, { x, y, facing: this.game.player.facing }, { cutscene });
+    if (out) yield* this.fadeTo('0,0,0', back, 0);
+    if (!cutscene) this.showName();
+  }
+
+  *restoreMap({ in: back }) {
+    const k = this.kept;
+    if (!k) return;
+    yield* this.fadeTo('0,0,0', back, 1);
+    yield* this.load(k.mapId);
+    this.A.used(k.mapId);
+    this.kept = null;
+    this.state.active = k.active;
+    Object.assign(this, { game: k.game, mapId: k.mapId, triggers: k.triggers, music: k.music });
+    this.becomeHero();
+    yield* this.fadeTo('0,0,0', back, 0);
+  }
+
+  // Someone else is played, or looks different now.
+  becomeHero() {
+    this.game.hero = this.state.hero;
+    this.game.player.kind = this.look();
+    this.A.sprite(this.look());
+    this.game.rest(this.game.player);
+  }
+
+  remove(e) {
+    const g = this.game;
+    if (e === g.player) { g.playerVisible = false; return; }
+    g.npcs = g.npcs.filter(n => n !== e);
+    g.animals = g.animals.filter(n => n !== e);
+  }
+
+  *fadeTo(color, frames, to) {
+    const from = this.shade?.amount ?? 1 - to;
+    const shade = this.shade = { color, amount: from };
+    for (let t = 1; t <= frames && !this.instant; t++) { shade.amount = from + (to - from) * t / frames; yield; }
+    shade.amount = to;
+    if (!to) this.shade = null;
+  }
+
+  flash(color, frames) { if (!this.instant) this.flare = { color, left: frames, total: frames }; }
+  shake(frames) { this.effect({ type: 'quake', frames }); }
+  effect(ev) { if (!this.instant) this.effects.push(ev); }
+
+  *confirm() {
+    while (!this.instant && !this.input.aPressed && !this.input.bPressed) yield;
+  }
+
+  // Waits until a map and the one who is played are loaded.
   *load(name) {
-    if (this.A.ready(name)) return;
-    this.A.need(name).catch(() => {});
+    const who = [this.look()];
+    if (this.A.ready(name, who)) return;
+    this.A.need(name, who).catch(() => {});
     this.loading = name;
-    while (!this.A.ready(name)) {
+    while (!this.A.ready(name, who)) {
       if (this.A.failed[name]) throw new Error(this.A.failed[name]);
       yield;
     }
@@ -382,16 +474,19 @@ export class World {
   showName() {
     const name = this.mapName();
     if (name !== this.nameIndex) {
-      if (this.modern) this.place = PLACES[name] ? { name: PLACES[name], at: this.frame } : null;
+      if (this.modern) this.place = this.placeName() ? { name: this.placeName(), at: this.frame } : null;
       else if (this.A.ui.banner.files[name]) this.banner = new Banner(name, this.A.ui.banner);
     }
     this.nameIndex = name;
   }
 
   // ---- script calls --------------------------------------------------------------------------------
-  // Entity ids in scripts: 0 is the player, anything else is a sprite number.
+  // Characters in scripts: 0 is the player, 1-6 the party, anything else is a sprite number.
   entity(id) {
-    return id === 0 ? this.game.player : this.game.npcs.findLast(n => n.sprite === id);
+    const g = this.game;
+    if (id === 0 || id === this.state.active + 1) return g.player;
+    const n = g.npcs.findLast(c => c.sprite === id) ?? g.animals.find(c => c.sprite === id);
+    return n ?? (id < 7 ? g.npcs.findLast(c => c.sprite === this.state.display(id - 1).sprite) : undefined);
   }
 
   walkPose(e, facing) {
@@ -401,43 +496,7 @@ export class World {
     e.anim.set(e === this.game.player ? this.A.truth.gohan.groups.walk : 1, Array(n).fill(8));
   }
 
-  call(n, a) {
-    const g = this.game, p = g.player;
-    switch (n) {
-      case 4: case 11: case 21: return 0;
-      case 13: return p.hp;
-      case 14: return p.maxHp;
-      case 15: return p.ep;
-      case 16: return p.maxEp;
-      case 17: return Math.floor(g.rng() * Math.max(1, a[0]));
-      case 19: return +this.flags.has(a[0]);
-      case 20: return +!this.flags.has(a[0]);
-      case 22: return this.state.level(a[0]);
-      case 27: this.flags.add(a[0]); this.ever.add(a[0]); return undefined;
-      case 28: this.flags.delete(a[0]); return undefined;
-      case 30: g.hiddenProps.add(a[0]); return undefined;
-      case 31: return this.pan(...a);
-      case 33: this.camReturn = true; return undefined;
-      case 46: this.sound(a[0]); return undefined;
-      case 49: this.music = a[0]; return undefined;
-      case 51: g.addCharacter(a[0], a[1], a[2], { spawned: true }); return undefined;
-      case 52: g.npcs = g.npcs.filter(e => e !== this.entity(a[0])); return undefined;
-      case 53: return this.moveTo(this.entity(a[0]), a[1], a[2], 1);
-      case 54: return this.moveTo(this.entity(a[0]), a[1], a[2], 2);    // flight speed is a placeholder
-      case 55: return this.face(this.entity(a[0]), a[1]);
-      case 57: return this.gesture(this.entity(a[0]), a[1]);
-      case 62: { const e = this.entity(a[0]); if (e) { e.x = a[1]; e.y = a[2]; } return undefined; }
-      case 69: return this.wait(a[0]);
-      case 71: g.walk.openRect(...a); return undefined;
-      case 74: this.reload(); return undefined;
-      case 92: if (this.broken) g.drop(a[0], this.broken); return undefined;
-      case 117: g.shots.openRect(...a); return undefined;                 // the mask for ki shots (inferred)
-      case 75: return 'GOHAN';
-      case 38: case 39: throw new Error('story warp outside the prototype');
-      // Palettes, HUD and control locks: nothing to do here.
-      default: return undefined;
-    }
-  }
+  call(n, a) { return call(this, n, a); }
 
   *wait(n) { for (let i = 0; i < n; i++) yield; }
 

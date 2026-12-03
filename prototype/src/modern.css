@@ -171,3 +171,7 @@ body.modern #toast { bottom: auto; top: calc(8% + 8px); z-index: 6; font-weight:
 .menu .log b { display: block; color: var(--sun); font-size: calc(var(--u) * 17); }
 .menu .foot { margin: calc(var(--u) * 24) 0 0; color: var(--soft); font-size: calc(var(--u) * 16); }
 @media (prefers-reduced-motion: reduce) { .speech .next, .status.shake { animation: none !important; } }
+
+/* A map is being loaded for a new or loaded game. */
+#view.waiting canvas { visibility: hidden; }
+#view.waiting { background: #000; }

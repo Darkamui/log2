@@ -20,9 +20,18 @@ export class State {
     this.frames = 0;                             // play time in game steps
     this.place = null;                           // {map, x, y, facing, name}: set when saving
     this.exp = tables.exp;
+    this.growth = tables.growth;
+    this.forms = tables.display;
+    this.gained = { str: 0, pow: 0, end: 0 };    // by the last level-up
   }
 
   get hero() { return this.party[this.active]; }
+  // How a party member looks now: {sprite, portrait, flags}.
+  display(slot = this.active) { return this.forms[this.party[slot].display]; }
+  transform(slot, sprite) {
+    const i = this.forms.findIndex(d => d.sprite === sprite);
+    if (i >= 0) this.party[slot].display = i;
+  }
   level(slot = this.active) { return level(this.exp, this.party[slot].exp); }
 
   toJSON() {

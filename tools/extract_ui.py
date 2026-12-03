@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import extract_scene  # noqa: E402
+import extract_tables  # noqa: E402
 from log2re import png  # noqa: E402
 
 FONT, BOXES, PORTRAITS, PALETTE = 0x0802CC64, 0x083EC9BC, 0x083EC9D4, 0x081DA6C8
@@ -94,7 +95,7 @@ def main(argv=None) -> int:
     for i in range(4):
         px = extract_scene.resource(rom, rom.u32(BOXES + 4 * i))
         (out / f"box_{i}.png").write_bytes(png.encode(BOX_W, BOX_H, to_rgba(px, palette), 4))
-    used = {GOHAN_PORTRAIT}
+    used = {GOHAN_PORTRAIT, *(d["portrait"] for d in extract_tables.display(rom) if d["portrait"])}
     for f in sorted((root / "maps").glob("*/scene.json")):
         used |= speakers(json.loads(f.read_text()))
     for n in sorted(used):
