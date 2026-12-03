@@ -296,7 +296,7 @@ export class Game {
     w.kx = (w.x - from.x) / d * hurt.knockback_px_per_frame; w.ky = (w.y - from.y) / d * hurt.knockback_px_per_frame;
     w.state = w.hp <= 0 ? 'dying' : 'hurt';
     w.timer = w.hp <= 0 ? 40 : hurt.frames;
-    this.events.push({ type: 'hit', x: w.x, y: w.y, amount });
+    this.events.push({ type: 'hit', x: w.x, y: w.y, amount, kind: w.kind, id: w.id });
   }
 
   // Enemy contact damage. The player is unhittable for the whole hit reaction (inferred from +0x162).

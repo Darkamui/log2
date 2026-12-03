@@ -4,9 +4,18 @@
 import { MAPS } from './assets.js';
 import { Game, DIR, DIR_VEC } from './game.js';
 import { DialogBox, Banner } from './dialog.js';
+import { Speech } from './speech.js';
+import { PLACES } from './labels.js';
 import { run, runNow } from './script.js';
 
-const FADE = 31, SWAP = 31, SHOW = 49, LIT = 52, END = 82;   // warp timeline, frames since the door fired (observed)
+// Warp timelines, frames since the door fired: the game's own (observed), and the quicker modern one. Both walk the
+// player 16 px out of the door, so they end in the same state.
+const WARP = {
+  classic: { fade: 31, swap: 31, show: 49, lit: 52, end: 82, walk: 0.5 },
+  modern: { fade: 18, swap: 20, show: 22, lit: 22, end: 39, walk: 1 },
+};
+const SKIP_FADE = 12, SKIP_GUARD = 60000;                     // scene skip: black, run to the end, light again
+const FAST = 3;                                                // scene steps per frame while fast-forwarding
 const CAM_EASE = 18 / 256;
 const PAN = 2.92 / 3;                                          // px per frame per unit of pan speed (observed at 3)
 const ENTRY_HOLD = { hold_down_once: 'down', hold_up_once: 'up', hold_left_once: 'left', hold_right_once: 'right' };
@@ -32,8 +41,17 @@ function hasWarp(x) {
 const PEACEFUL = new Set(['z2a20', 'z2a21']);      // no punching or ki inside houses (observed)
 
 export class World {
-  constructor(A, start = 'arrival') {
+  // modern: our own text panel and door timing; otherwise the frame-exact ones (?dev=1).
+  constructor(A, start = 'arrival', { modern = false, options = {} } = {}) {
     this.A = A;
+    this.modern = modern;
+    this.options = options;
+    this.time = WARP[modern ? 'modern' : 'classic'];
+    this.scene = null;                    // set while a conversation or scripted scene runs: {cinematic, npc}
+    this.skipping = null;
+    this.history = [];                    // every line shown: {name, text}
+    this.place = null;                    // modern place title: {name, at}
+    this.spoke = -99;
     this.start = STARTS[start] ? start : 'arrival';
     const s = STARTS[this.start];
     this.flags = new Set(s.flags);
@@ -89,15 +107,43 @@ export class World {
     this.live = false;                    // true when this frame ran normal gameplay
     if (this.banner) { this.banner.step(); if (this.banner.done) this.banner = null; }
     if (!this.job && input.aPressed) this.job = this.interact();
-    if (this.job) {
+    if (this.skipping) {
       this.game.freeze();
-      if (this.job.next().done) { this.job = null; if (this.game.cam) this.camReturn = true; }
+      if (this.skipping.next().done) this.skipping = null;
+    } else if (this.job) {
+      for (let n = this.modern && this.scene && input.b ? FAST : 1; n > 0 && this.job; n--) {
+        this.game.freeze();
+        if (this.job.next().done) this.endJob();
+        this.input = { ...input, aPressed: false };
+      }
     } else {
       this.game.step(PEACEFUL.has(this.mapId) ? { ...input, aPressed: false, bPressed: false } : input);
       this.live = true;
       this.job = this.touch(input);
     }
     if (this.camReturn) this.easeCamera();
+  }
+
+  endJob() {
+    this.job = this.scene = null;
+    if (this.game.cam) this.camReturn = true;
+  }
+
+  // Runs the rest of the scene unseen. The same script runs to its end, so flags and places come out the same.
+  skip() { if (this.modern && this.scene && this.job && !this.skipping) this.skipping = this.skipScene(); }
+
+  *skipScene() {
+    for (let t = 1; t <= SKIP_FADE; t++) { this.black = t / SKIP_FADE; yield; }
+    this.instant = true;
+    this.input = {};
+    let n = 0;
+    while (!this.job.next().done) if (++n > SKIP_GUARD) throw new Error('scene did not end');
+    this.instant = false;
+    this.dialog = null;
+    this.game.cam = null;
+    this.camReturn = false;
+    this.endJob();
+    for (let t = SKIP_FADE - 1; t >= 0; t--) { this.black = t / SKIP_FADE; yield; }
   }
 
   easeCamera() {
@@ -109,24 +155,39 @@ export class World {
     if (Math.abs(tx - c.x) < 1 && Math.abs(ty - c.y) < 1) this.camReturn = false; else g.cam = c;
   }
 
-  // A button: talk first, then the A-press triggers. Returns a job or null (then A attacks).
-  interact() {
+  // What A would use now: talk first, then the A-press triggers. Changes nothing.
+  target() {
     const g = this.game, p = g.player;
     if (p.state !== 'idle' && p.state !== 'walk') return null;
     const [vx, vy] = DIR_VEC[p.facing], x = p.x + vx * 12, y = p.y - 8 + vy * 12;   // reach is inferred
     const npc = g.npcs.find(n => n.dialog && Math.abs(n.x - x) < 16 && Math.abs(n.y - 8 - y) < 16);
+    if (npc) return { npc };
+    const trigger = this.triggers.find(({ def, enabled }) => enabled && inside(def.rect, p)
+      && (def.activation === 'press_a' || PRESS_FACING[def.activation] === p.facing));
+    return trigger ? { trigger } : null;
+  }
+
+  // Returns a job or null (then A attacks).
+  interact() {
+    const { npc, trigger } = this.target() ?? {}, p = this.game.player;
     if (npc) {
       npc.facing = p.facing ^ 1;
+      this.scene = { cinematic: false, npc };
       return this.play(npc.dialog, { x: p.x - npc.x, y: p.y - npc.y }, npc);
     }
-    for (const t of this.triggers) {
-      const { def } = t;
-      if (!t.enabled || !inside(def.rect, p)) continue;
-      if (def.activation !== 'press_a' && PRESS_FACING[def.activation] !== p.facing) continue;
-      if (def.type === 'save') { this.notice('Saving is not part of this prototype.'); return this.idle(); }
-      return this.fire(t);
-    }
-    return null;
+    if (!trigger) return null;
+    if (trigger.def.type === 'save') { this.notice('Saving is not part of this prototype.'); return this.idle(); }
+    return this.fire(trigger);
+  }
+
+  // Small prompt for the modern view: {x, y, label} in map pixels.
+  hint() {
+    if (this.job || this.skipping) return null;
+    const t = this.target();
+    if (!t) return null;
+    if (t.npc) return { x: t.npc.x + 8, y: t.npc.y - 24, label: 'Talk' };
+    const p = this.game.player;
+    return { x: p.x + 8, y: p.y - 34, label: t.trigger.def.type === 'save' ? 'Save' : 'Look' };
   }
 
   *idle() { this.game.rest(this.game.player); }
@@ -157,9 +218,9 @@ export class World {
 
   fire({ def }) {
     if (hasWarp(def.dialog ?? def.script)) { this.notice('This part of the story leads outside this prototype.'); return this.idle(); }
-    if (def.type === 'script') return this.playScript(def.script);
-    if (def.type === 'dialog') return this.play(def.dialog, { x: -1, y: -1 });
-    return null;
+    if (def.type !== 'script' && def.type !== 'dialog') return null;
+    this.scene = { cinematic: !/^press/.test(def.activation), npc: null };
+    return def.type === 'script' ? this.playScript(def.script) : this.play(def.dialog, { x: -1, y: -1 });
   }
 
   notice(text) { this.notices.push(text); }
@@ -190,6 +251,7 @@ export class World {
   *say(slot, dir, text) {
     const { font, meta, images } = this.A.ui, who = slot.character;
     const portrait = who === 0 ? null : who < 8 ? meta.active_portrait : who;
+    if (this.modern) { yield* this.speak(who, portrait, text); return; }
     this.banner?.close();
     const box = this.dialog = new DialogBox({
       font, text, speaker: who, dir, boxY: slot.format?.box_y, center: !!slot.format?.center,
@@ -204,35 +266,53 @@ export class World {
     yield;
   }
 
+  *speak(speaker, portrait, text) {
+    const speech = new Speech({
+      text, speaker, portrait: this.A.ui.images[`portrait${portrait}`] ? portrait : null,
+      speed: this.options.speed, follows: this.frame - this.spoke <= 8,
+    });
+    this.history.push({ name: speech.name, text: speech.pages.join(' ') });
+    if (this.instant) return;
+    this.dialog = speech;
+    for (;;) {
+      speech.step(this.input);
+      if (speech.done || this.instant) break;         // instant: the scene was skipped while this box was open
+      yield;
+    }
+    this.spoke = this.frame;
+    this.dialog = null;
+    yield;
+  }
+
   *warp(def, target) {
-    const p0 = this.game.player;
+    const p0 = this.game.player, T = this.time;
     const to = def.type === 'edge'
       ? { x: p0.x + def.arrival[0] - def.rect[0], y: p0.y + def.arrival[1] - def.rect[1] }
       : { x: def.arrival[0], y: def.arrival[1] };
     const [vx, vy] = DIR_VEC[def.facing];
     this.walkPose(p0, def.facing);
-    for (let t = 1; t <= FADE; t++) {
-      this.black = Math.min(1, t / FADE);
-      p0.x += vx / 2; p0.y += vy / 2;
+    for (let t = 1; t <= T.swap; t++) {
+      this.black = Math.min(1, t / T.fade);
+      p0.x += vx * T.walk; p0.y += vy * T.walk;
       p0.anim.step();
-      if (t < SWAP) yield;
+      if (t < T.swap) yield;
     }
     this.enter(target, { ...to, facing: def.facing, hp: p0.hp, ep: p0.ep });
     this.game.playerVisible = false;
-    for (let t = SWAP; t < SHOW; t++) yield;
+    for (let t = T.swap; t < T.show; t++) yield;
     this.game.playerVisible = true;
     yield* this.fadeIn(true);
   }
 
   *fadeIn(walk) {
-    const p = this.game.player, [vx, vy] = DIR_VEC[p.facing];
+    const p = this.game.player, [vx, vy] = DIR_VEC[p.facing], T = this.time;
     this.black = 1;
     if (walk) this.walkPose(p, p.facing);
-    for (let t = SHOW; t <= END; t++) {
-      if (t >= LIT) this.black = Math.max(0, 1 - (t - LIT + 1) / FADE);
-      if (t === LIT) this.showName();
-      if (walk && t > SHOW && t < END) { p.x += vx / 2; p.y += vy / 2; p.anim.step(); }
-      if (t < END) yield;
+    for (let t = T.show; t <= T.end; t++) {
+      if (t >= T.lit) this.black = Math.max(0, 1 - (t - T.lit + 1) / T.fade);
+      if (t === T.lit) this.showName();
+      if (walk && t > T.show && t < T.end) { p.x += vx * T.walk; p.y += vy * T.walk; p.anim.step(); }
+      if (t < T.end) yield;
     }
     this.black = 0;
     this.game.rest(p);
@@ -240,7 +320,10 @@ export class World {
 
   showName() {
     const name = this.mapName();
-    if (name !== this.nameIndex && this.A.ui.banner.files[name]) this.banner = new Banner(name, this.A.ui.banner);
+    if (name !== this.nameIndex) {
+      if (this.modern) this.place = PLACES[name] ? { name: PLACES[name], at: this.frame } : null;
+      else if (this.A.ui.banner.files[name]) this.banner = new Banner(name, this.A.ui.banner);
+    }
     this.nameIndex = name;
   }
 

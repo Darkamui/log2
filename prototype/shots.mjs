@@ -20,7 +20,7 @@ const browser = await chromium.launch({ channel: arg('--channel', 'msedge'), hea
 const page = await browser.newPage({ viewport: { width: 1500, height: 720 }, deviceScaleFactor: 1 });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
-await page.goto(`${url}?start=free`);
+await page.goto(`${url}?dev=1&start=free`);
 await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
 const G = (fn, ...a) => page.evaluate(fn, ...a);
 

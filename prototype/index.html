@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LoG2 · HD-2D prototype (local)</title>
+  <title>East District 439 · prototype (local)</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./src/style.css">
+  <link rel="stylesheet" href="./src/modern.css">
   <script type="importmap">
   { "imports": {
       "three": "./node_modules/three/build/three.module.js",
@@ -34,7 +35,7 @@
     </section>
     <section class="pane" id="remaster-pane">
       <h2>Remaster <small>proposed HD-2D presentation · <span id="hd-tag"></span></small></h2>
-      <div class="frame" id="remaster-wrap"><canvas id="remaster"></canvas><canvas id="remaster-ui"></canvas></div>
+      <div class="frame" id="remaster-wrap"><div id="view"><canvas id="remaster"></canvas><canvas id="remaster-ui"></canvas><div id="ui"></div></div></div>
     </section>
     <p id="toast" role="status"></p>
     <p id="status">Loading local assets…</p>

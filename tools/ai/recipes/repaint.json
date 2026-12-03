@@ -1,0 +1,134 @@
+{
+ "_about": "Way C of the art test (D1b): repaint STILL art only. Crops are x, y, width, height in original map pixels; scale is relative to the 4x picture.",
+ "steps": 4,
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "keep": "Edit this image. Keep every shape, outline, position, size, colour and the exact composition unchanged, pixel-aligned with the input. Do not add, remove or move anything. Only redraw it in clean high-resolution detail, without blur and without pixel stair-steps.",
+ "tile": 224,
+ "tile_scale": 1.25,
+ "grass_a": 0.7,
+ "blurrier": {"reach": 3, "from": 1.0, "to": 1.2, "a": 0.85},
+ "maps": {
+  "z2a1": "Hand-painted 2D game scenery. Plain grass stays plain grass made of the same small blades, plain ground stays plain ground: nothing new on them.",
+  "z2a6": "Hand-painted 2D game scenery. Plain grass stays plain grass made of the same small blades, plain ground stays plain ground: nothing new on them.",
+  "z2a7": "Hand-painted 2D game scenery. Plain grass stays plain grass made of the same small blades, plain ground stays plain ground: nothing new on them."
+ },
+ "jobs": [
+  {
+   "id": "house",
+   "map": "z2a1",
+   "crop": [
+    472,
+    352,
+    192,
+    208
+   ],
+   "scale": 1.5,
+   "prompt": "Top-down view of a village house in a hand-painted 2D role-playing game: wooden shingle roof with fine wood grain, smooth painted plaster walls, a white chimney, lush green grass with individual blades."
+  },
+  {
+   "id": "room",
+   "map": "z2a20",
+   "crop": [
+    8,
+    80,
+    224,
+    304
+   ],
+   "scale": 1.25,
+   "prompt": "Top-down view of a cosy house interior in a hand-painted 2D role-playing game: orange wooden plank floor with fine wood grain, dark green carpet with a regular pattern of octagons joined by small squares, clean furniture. Black areas stay pure black."
+  },
+  {
+   "id": "portrait_043",
+   "file": "ui/portrait_043.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border."
+  },
+  {
+   "id": "portrait_060",
+   "file": "ui/portrait_060.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border."
+  },
+  {
+   "id": "portrait_063",
+   "file": "ui/portrait_063.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border."
+  },
+  {
+   "id": "portrait_066",
+   "file": "ui/portrait_066.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border."
+  },
+  {
+   "id": "portrait_073",
+   "file": "ui/portrait_073.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border."
+  },
+  {
+   "id": "portrait_043_b",
+   "file": "ui/portrait_043.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border.",
+   "from": "B"
+  },
+  {
+   "id": "portrait_060_b",
+   "file": "ui/portrait_060.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border.",
+   "from": "B"
+  },
+  {
+   "id": "portrait_063_b",
+   "file": "ui/portrait_063.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border.",
+   "from": "B"
+  },
+  {
+   "id": "portrait_066_b",
+   "file": "ui/portrait_066.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border.",
+   "from": "B"
+  },
+  {
+   "id": "portrait_073_b",
+   "file": "ui/portrait_073.png",
+   "scale": 4,
+   "prompt": "Portrait in clean 1990s anime cel style with crisp brown ink lines and flat cel shading. Same face, same hair, same eyes, same expression, same frame border.",
+   "from": "B"
+  },
+  {
+   "id": "room_top",
+   "map": "z2a20",
+   "crop": [
+    8,
+    80,
+    224,
+    168
+   ],
+   "scale": 1.75,
+   "prompt": "Top-down view of a cosy house interior in a hand-painted 2D role-playing game: orange wooden plank floor with fine wood grain, dark green carpet with a regular pattern of octagons joined by small squares, clean furniture. Black areas stay pure black."
+  },
+  {
+   "id": "room_low",
+   "map": "z2a20",
+   "crop": [
+    8,
+    224,
+    224,
+    160
+   ],
+   "scale": 1.75,
+   "prompt": "Top-down view of a cosy house interior in a hand-painted 2D role-playing game: orange wooden plank floor with fine wood grain, dark green carpet with a regular pattern of octagons joined by small squares, clean furniture. Black areas stay pure black."
+  }
+ ]
+}

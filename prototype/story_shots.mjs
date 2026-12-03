@@ -14,7 +14,7 @@ const page = await browser.newPage({ viewport: { width: 1500, height: 720 }, dev
 const errors = [];
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
 page.on('pageerror', e => errors.push(e.message));
-await page.goto(url);
+await page.goto(`${url}?dev=1`);
 await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
 await page.evaluate(() => __game.pause(true));
 const step = (n, st = {}) => page.evaluate(([n, st]) => __game.step(n, st), [n, st]);

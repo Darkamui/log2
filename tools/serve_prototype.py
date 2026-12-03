@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # HTTP/1.1 keeps connections open. With 1.0 every one of the ~1700 files needs its own connection, and some are lost.
+    protocol_version = "HTTP/1.1"
+    timeout = 60
     # Windows registries sometimes map .js to text/plain, which breaks ES modules.
     extensions_map = {
         **http.server.SimpleHTTPRequestHandler.extensions_map,
@@ -35,6 +38,7 @@ class Server(http.server.ThreadingHTTPServer):
     # On Windows SO_REUSEADDR lets a second server bind the same port; the two then split connections and
     # random asset requests fail. Claim the port exclusively so a duplicate exits with "address in use".
     allow_reuse_address = False
+    request_queue_size = 128             # the default of 5 drops connections when a browser opens several pages at once
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

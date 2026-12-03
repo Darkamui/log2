@@ -9,7 +9,10 @@ Output (ignored): .build/prototype/assets/hd/
 
 MMPX only re-arranges existing pixels (tests/test_upscale.py), so every output color is a
 ROM color. Deterministic: the same inputs give byte-identical outputs.
-usage: python tools/build_hd_assets.py [--assets .build/prototype/assets] [--passes 2]
+usage: python tools/build_hd_assets.py [--assets .build/prototype/assets] [--passes 2] [--art .build/prototype/art/final]
+
+With --art, pictures found there under the same path replace the MMPX ones (tools/enhance_art.py final). They must have
+the same size. Such pictures do have new colors; hd.json lists them, and without --art everything is plain MMPX.
 """
 from __future__ import annotations
 
@@ -89,14 +92,13 @@ def bbox(frames: list[np.ndarray]) -> tuple[int, int, int, int] | None:
     return x0, y0, x1 - x0, y1 - y0
 
 
-def build_map(name: str, root: Path, passes: int, inputs: dict, outputs: dict) -> dict:
+def map_frames(name: str, root: Path) -> dict:
+    """plane -> {"frames": one RGBA picture per animation phase, "box", "layer"} at original size."""
     mdir = root / "maps" / name
     meta = json.loads((mdir / "map.json").read_text())
     W, H = meta["width"], meta["height"]
     layers = {i: load(mdir / f"layer{i}.png") for i in range(4)}
     seqs = {q["layer"]: q for q in json.loads((mdir / "anim.json").read_text())["sequences"]}
-    for i in range(4):
-        inputs[f"maps/{name}/layer{i}.png"] = hashlib.sha256((mdir / f"layer{i}.png").read_bytes()).hexdigest()
     result = {}
     for plane, order in meta["planes"].items():
         # At most one animated sequence per layer, and the slice has at most one per plane.
@@ -116,26 +118,59 @@ def build_map(name: str, root: Path, passes: int, inputs: dict, outputs: dict) -
                     img = cover_filler(img, fit(layers[i], W, H))
             frames.append(img)
         box = (0, 0, W, H) if plane == "ground" else bbox(frames)
-        if box is None:
-            continue
-        x, y, w, h = box
-        files = []
-        for ph, img in enumerate(frames):
-            f = root / "hd" / "maps" / name / f"{plane}_p{ph}.png"
-            save(f, upscale(img[y:y + h, x:x + w], passes), outputs, root)
-            files.append(f.name)
-        result[plane] = {"box": [x, y, w, h], "files": files,
-                         "layer": animated[0]["layer"] if animated else None}
+        if box is not None:
+            result[plane] = {"frames": frames, "box": box, "layer": animated[0]["layer"] if animated else None}
+    return result
+
+
+def map_planes(name: str, root: Path):
+    """(hd/ path, RGBA cropped to its box, ground below it or None) for every plane picture of a map."""
+    planes = map_frames(name, root)
+    for plane, p in planes.items():
+        x, y, w, h = p["box"]
+        crop = np.s_[y:y + h, x:x + w]
+        for ph, img in enumerate(p["frames"]):
+            below = planes["ground"]["frames"][0][crop] if plane == "canopy" else None
+            yield f"maps/{name}/{plane}_p{ph}.png", img[crop], below
+
+
+def build_map(name: str, root: Path, passes: int, inputs: dict, outputs: dict) -> dict:
+    mdir = root / "maps" / name
+    for i in range(4):
+        inputs[f"maps/{name}/layer{i}.png"] = hashlib.sha256((mdir / f"layer{i}.png").read_bytes()).hexdigest()
+    result = {}
+    for plane, p in map_frames(name, root).items():
+        result[plane] = {"box": list(p["box"]), "files": [f"{plane}_p{ph}.png" for ph in range(len(p["frames"]))],
+                         "layer": p["layer"]}
+    for rel, img, _ in map_planes(name, root):
+        save(root / "hd" / rel, upscale(img, passes), outputs, root)
     for f in sorted((mdir / "props").glob("*.png")):
         save(root / "hd" / "maps" / name / "props" / f.name, upscale(load(f), passes), outputs, root)
     print(f"{name}: " + ", ".join(f"{k} x{len(v['files'])} {v['box'][2]}x{v['box'][3]}" for k, v in result.items()))
     return result
 
 
+def overlay(art: Path, root: Path, outputs: dict) -> list[str]:
+    """Replace hd/ pictures by the improved ones of the same path; returns the replaced hd/ paths."""
+    done = []
+    for f in sorted(art.rglob("*.png")):
+        rel = f.relative_to(art).as_posix()
+        key, data = f"hd/{rel}", f.read_bytes()
+        if key not in outputs:
+            raise SystemExit(f"{f}: there is no picture {key}")
+        if png.decode(data)[:2] != png.decode((root / key).read_bytes())[:2]:
+            raise SystemExit(f"{f}: not the size of {key}")
+        (root / key).write_bytes(data)
+        outputs[key] = hashlib.sha256(data).hexdigest()
+        done.append(rel)
+    return done
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--assets", default=".build/prototype/assets")
     ap.add_argument("--passes", type=int, default=2)
+    ap.add_argument("--art", help="folder with improved pictures in the hd/ layout")
     a = ap.parse_args()
     root = Path(a.assets)
     inputs, outputs = {}, {}
@@ -148,9 +183,11 @@ def main() -> int:
         print(f"{name}: sprite frames upscaled")
     for f in sorted((root / "ui").glob("*.png")):
         save(root / "hd" / "ui" / f.name, upscale(load(f), a.passes), outputs, root)
+    art = overlay(Path(a.art), root, outputs) if a.art else []
+    print(f"{len(art)} of {len(outputs)} pictures from {a.art or '(no art folder)'}, the rest is MMPX")
     (root / "hd" / "hd.json").write_text(json.dumps({
         "scale": 2 ** a.passes, "algorithm": "MMPX (tools/upscale_mmpx.py)", "maps": maps,
-        "inputs_sha256": inputs, "outputs_sha256": outputs,
+        "inputs_sha256": inputs, "outputs_sha256": outputs, "art": art,
     }, indent=1))
     return 0
 

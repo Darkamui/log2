@@ -1,39 +1,23 @@
 import { loadAll } from './assets.js';
 import { World, STARTS } from './world.js';
+import { Speech } from './speech.js';
+import { SpeechView } from './speech_view.js';
+import { Hud } from './hud.js';
+import { Menu } from './menu.js';
+import { Input } from './input.js';
 import { UiRenderer } from './ui.js';
 import { OriginalRenderer } from './original.js';
 import { RemasterRenderer } from './remaster.js';
 
 const STEP_MS = 1000 / 59.7275; // GBA frame rate (observed)
+const ASPECT = [4 / 3, 2.4];    // window shapes the modern view fills; beyond them it is centred
+const SKIP_HOLD = 700;          // ms of holding pause that skip a scene
+const HIT_STOP = 3;             // steps the game stands still on a hit
 const $ = s => document.querySelector(s);
 
-const KEYS = {
-  up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
-  a: ['KeyZ', 'KeyJ', 'Space', 'Enter'], b: ['KeyX', 'KeyK'], l: ['KeyQ'], r: ['KeyE'],
-};
-
-class Input {
-  constructor() {
-    this.down = new Set();
-    this.prev = { a: false, b: false };
-    this.override = null; // automation hook: {up, down, left, right, a, b, l, r}
-    addEventListener('keydown', e => {
-      if (Object.values(KEYS).flat().includes(e.code)) e.preventDefault();
-      this.down.add(e.code);
-    });
-    addEventListener('keyup', e => this.down.delete(e.code));
-    addEventListener('blur', () => this.down.clear());
-  }
-  sample() {
-    const s = {};
-    for (const [k, codes] of Object.entries(KEYS)) s[k] = codes.some(c => this.down.has(c));
-    if (this.override) Object.assign(s, this.override);
-    s.aPressed = s.a && !this.prev.a;
-    s.bPressed = s.b && !this.prev.b;
-    this.prev = { a: s.a, b: s.b };
-    return s;
-  }
-}
+// Saved settings of the modern view.
+const options = { speed: 'normal', hd: true, shake: true };
+try { Object.assign(options, JSON.parse(localStorage.getItem('log2-options') ?? '{}')); } catch { /* damaged entry: defaults */ }
 
 async function boot() {
   const status = $('#status');
@@ -48,54 +32,76 @@ async function boot() {
   status.remove();
 
   const params = new URLSearchParams(location.search);
-  let start = STARTS[params.get('start')] ? params.get('start') : 'arrival';
-  let world, defeated, pending = [];
-  function reset(name = start) {
-    start = name;
-    world = new World(A, start);
-    defeated = 0; pending = [];
-    $('#start').value = start;
-  }
-  for (const [k, s] of Object.entries(STARTS)) $('#start').add(new Option(s.label, k));
-  $('#start').addEventListener('change', e => { reset(e.target.value); e.target.blur(); });
-  reset();
+  const dev = params.get('dev') === '1';                    // the old checking tool: original view, frame-exact text
+  document.body.classList.add(dev ? 'dev' : 'modern');
   const input = new Input();
   const original = new OriginalRenderer($('#original'), A);
-  const originalUi = new UiRenderer($('#original'), A.ui);
   const remaster = new RemasterRenderer($('#remaster'), A);
-  const remasterUi = new UiRenderer($('#remaster-ui'), A.ui, { scale: 4, left: 22, hd: true });
-  const stage = $('#stage');
-  let mode = localStorage.getItem('log2-mode') || 'split';
-  let paused = false;
+  const classicUi = dev && [new UiRenderer($('#original'), A.ui), new UiRenderer($('#remaster-ui'), A.ui, { scale: 4, left: 22, hd: true })];
+  const stage = $('#stage'), view = $('#view'), ui = $('#ui');
+  const hud = dev ? null : new Hud(ui, A, (x, y) => remaster.toScreen(x, y));
+  const speech = dev ? null : new SpeechView(ui, A.ui);
+  const menu = dev ? null : new Menu(ui, { options, setOption, start: name => { reset(name); menu.show(null); }, skip: () => world.skip(), world: () => world });
 
+  let start = STARTS[params.get('start')] ? params.get('start') : 'arrival';
+  let world, defeated, pending = [];
+  let paused = false, freeze = 0, mode = (dev && localStorage.getItem('log2-mode')) || (dev ? 'split' : 'remaster');
+  function reset(name = start) {
+    start = name;
+    world = new World(A, start, { modern: !dev, options });
+    defeated = 0; pending = []; freeze = 0;
+    $('#start').value = start;
+    hud?.reset();
+    remaster.cut();
+  }
+  function setOption(name, value) {
+    options[name] = value;
+    localStorage.setItem('log2-options', JSON.stringify(options));
+    if (name === 'hd') setHd(value);
+  }
+  function setHd(on) {
+    remaster.setHd(on);
+    options.hd = remaster.hd;
+    $('#hd-tag').textContent = remaster.hd ? 'HD' : 'GBA pixels';
+  }
   function layout() {
     stage.dataset.mode = mode;
     for (const b of document.querySelectorAll('[data-set-mode]')) b.classList.toggle('on', b.dataset.setMode === mode);
     const box = $('#remaster-wrap').getBoundingClientRect();
-    const w = Math.min(box.width, box.height * 16 / 9);  // remaster is widescreen (QoL), original stays 3:2
-    if (w > 0) remaster.resize(Math.round(w), Math.round(w * 9 / 16));
+    if (!box.width || !box.height) return;
+    const [lo, hi] = dev ? [16 / 9, 16 / 9] : ASPECT;
+    const ratio = Math.min(hi, Math.max(lo, box.width / box.height));
+    const w = Math.round(Math.min(box.width, box.height * ratio)), h = Math.round(Math.min(box.height, w / ratio));
+    Object.assign(view.style, { width: `${w}px`, height: `${h}px` });
+    view.style.setProperty('--u', `${h / 720}px`);          // all sizes of the modern overlay hang on the view height
+    remaster.resize(w, h);
   }
-  function setHd(on) {
-    remaster.setHd(on);
-    localStorage.setItem('log2-hd', remaster.hd ? '1' : '0');
-    const tag = $('#hd-tag'); if (tag) tag.textContent = remaster.hd ? 'MMPX 4×' : 'GBA pixels';
+  function setMode(m) {
+    mode = m;
+    if (dev) localStorage.setItem('log2-mode', m);
+    requestAnimationFrame(layout);
   }
-  setHd(localStorage.getItem('log2-hd') !== '0');
-  function setMode(m) { mode = m; localStorage.setItem('log2-mode', m); requestAnimationFrame(layout); }
-  addEventListener('resize', layout);
+
+  for (const [k, s] of Object.entries(STARTS)) $('#start').add(new Option(s.label, k));
+  $('#start').addEventListener('change', e => { reset(e.target.value); e.target.blur(); });
   for (const b of document.querySelectorAll('[data-set-mode]')) b.addEventListener('click', () => setMode(b.dataset.setMode));
+  addEventListener('resize', layout);
   addEventListener('keydown', e => {
+    if (e.code === 'KeyH') setOption('hd', !options.hd);
+    if (!dev) return;
     if (e.code === 'Digit1') setMode('original');
     else if (e.code === 'Digit2') setMode('remaster');
     else if (e.code === 'Digit3') setMode('split');
     else if (e.code === 'Tab') { e.preventDefault(); setMode({ original: 'remaster', remaster: 'split', split: 'original' }[mode]); }
-    else if (e.code === 'KeyH') setHd(!remaster.hd);
     else if (e.code === 'KeyP') paused = !paused;
     else if (e.code === 'KeyR') reset();
   });
+  setHd(options.hd);
+  reset();
   layout();
+  if (menu && !STARTS[params.get('start')]) menu.show('title');
 
-  const hud = { hp: $('#hp'), ep: $('#ep'), wolves: $('#wolves'), frame: $('#frame'), pos: $('#pos'), map: $('#map') };
+  const bars = { hp: $('#hp'), ep: $('#ep'), wolves: $('#wolves'), frame: $('#frame'), pos: $('#pos'), map: $('#map') };
   const toast = $('#toast');
   let toastTimer;
   function notify(text) {
@@ -104,53 +110,100 @@ async function boot() {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove('on'), 2600);
   }
+
+  // Positions before the last step, so drawing can blend between steps on fast screens.
+  function remember() {
+    const { game } = world;
+    for (const e of [...game.actors(), ...game.projectiles, ...(game.cam ? [game.cam] : [])]) { e.rx = e.x; e.ry = e.y; }
+  }
   function stepOnce(inp) {
+    remember();
     world.step(inp);
     while (world.notices.length) notify(world.notices.shift());
     if (!world.live) return;
     for (const ev of world.game.events) pending.push({ ...ev });
     for (const w of world.game.enemies) if (w.state === 'dying' && w.timer === 39) defeated++;
   }
-  function draw() {
+  let skipped = 0;
+  function draw(alpha = 1, dt = 1 / 60) {
     const { game } = world;
-    if (mode !== 'remaster') { original.render(game); originalUi.render(world); }
-    if (mode !== 'original') { remaster.render(game, pending); remasterUi.clear(); remasterUi.render(world); }
+    if (dev) { drawClassic(); pending.length = 0; return; }
+    view.classList.toggle('titled', menu.page === 'title');
+    const shake = options.shake ? 1 : 0;
+    remaster.render(game, pending, { alpha, dt, scene: world.scene, shake });
+    hud.update(world, pending, { dt, pos: e => remaster.at(e), keys: input.labels, skip: skipped, hd: remaster.hd, menu: menu.page === 'title' });
+    speech.update(world.dialog, remaster.hd, performance.now());
     pending.length = 0;
+  }
+  function drawClassic() {
+    const { game } = world;
+    if (mode !== 'remaster') { original.render(game); classicUi[0].render(world); }
+    if (mode !== 'original') { remaster.render(game, pending); classicUi[1].clear(); classicUi[1].render(world); }
     const p = game.player;
-    hud.hp.style.setProperty('--hp', p.hp / p.maxHp);
-    hud.hp.title = `HP ${p.hp}/${p.maxHp}`;
-    hud.ep.style.setProperty('--hp', p.ep / p.maxEp);
-    hud.ep.title = `EP ${p.ep}/${p.maxEp}`;
-    hud.wolves.textContent = defeated;
-    hud.frame.textContent = world.frame;
-    hud.map.textContent = game.M.name.toUpperCase();
-    hud.pos.textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
+    bars.hp.style.setProperty('--hp', p.hp / p.maxHp);
+    bars.hp.title = `HP ${p.hp}/${p.maxHp}`;
+    bars.ep.style.setProperty('--hp', p.ep / p.maxEp);
+    bars.ep.title = `EP ${p.ep}/${p.maxEp}`;
+    bars.wolves.textContent = defeated;
+    bars.frame.textContent = world.frame;
+    bars.map.textContent = game.M.name.toUpperCase();
+    bars.pos.textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
   }
 
-  let acc = 0, last = performance.now();
+  // Pause button: opens the menu; during a scene a short press does that and a long one skips the scene.
+  let held = null;
+  function pauseButton(inp, now) {
+    if (!world.scene || world.skipping) {
+      if (inp.pressed.pause && !world.skipping) menu.show('pause');
+      held = null;
+    } else if (inp.pressed.pause) held = now;
+    else if (held !== null && !inp.pause) { held = null; menu.show('pause'); }
+    else if (held !== null && now - held > SKIP_HOLD) { held = null; world.skip(); }
+    skipped = held === null ? 0 : Math.min(1, (now - held) / SKIP_HOLD);
+  }
+
+  let acc = 0, last = performance.now(), alpha = 1;
   function loop(now) {
-    acc += Math.min(now - last, 250);
+    const dt = Math.min(now - last, 250);
     last = now;
-    if (!paused) while (acc >= STEP_MS) { stepOnce(input.sample()); acc -= STEP_MS; }
-    else acc = 0;
-    draw();
+    if (paused) acc = 0;
+    else if (menu?.open) { acc = 0; held = null; skipped = 0; menu.step(input.sample(), input.labels); }
+    else {
+      acc += dt;
+      while (acc >= STEP_MS && !menu?.open) {
+        acc -= STEP_MS;
+        if (freeze > 0) { freeze--; remember(); continue; }
+        const inp = input.sample();
+        stepOnce(inp);
+        if (dev) continue;
+        pauseButton(inp, now);
+        if (pending.some(e => e.type === 'hit' || e.type === 'bitten') && world.live) freeze = HIT_STOP;
+      }
+      alpha = acc / STEP_MS;
+    }
+    draw(alpha, dt / 1000);
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
 
-  // Automation/verification surface (verify.mjs, verify_story.mjs, shots.mjs, story_shots.mjs).
+  // Automation/verification surface (verify*.mjs, *shots.mjs).
   window.__game = {
     get game() { return world.game; },
     get world() { return world; },
     assets: A,
+    options,
     get mode() { return mode; },
     setMode,
     setHd,
-    get remaster() { return remaster; },   // debug/review access (prototype/shots.mjs)
+    setOption,
+    notify,
+    get menu() { return menu; },
+    get original() { return original; },
+    get remaster() { return remaster; },   // debug/review access
     get hd() { return remaster.hd; },
     pause(v = true) { paused = v; },
-    reset,
-    redraw: draw,
+    reset(name) { reset(name); menu?.show(null); },
+    redraw: () => draw(),
     hold(state) { input.override = state; },
     // Deterministic stepping independent of wall clock.
     step(n = 1, state = {}) {
@@ -188,7 +241,9 @@ async function boot() {
       return {
         frame: game.frame, mode, defeated, start, map: game.M.name, flags: [...world.flags].sort((a, b) => a - b),
         busy: !!world.job, black: world.black, banner: world.banner?.index ?? null,
-        dialog: d && { phase: d.phase, text: d.glyphs().map(c => c.ch).join(''), pages: d.pages, page: d.page, style: d.style, portrait: d.portrait, y: d.y, boxX: d.boxX, portraitX: d.portraitX },
+        dialog: d && (d instanceof Speech
+          ? { text: d.text, name: d.name, pages: d.pages, page: d.page, shown: d.shown, complete: d.complete, portrait: d.portrait }
+          : { phase: d.phase, text: d.glyphs().map(c => c.ch).join(''), pages: d.pages, page: d.page, style: d.style, portrait: d.portrait, y: d.y, boxX: d.boxX, portraitX: d.portraitX }),
         player: { x: p.x, y: p.y, facing: p.facing, state: p.state, hp: p.hp, maxHp: p.maxHp, ep: p.ep, group: p.anim.group, frame: p.anim.frame },
         wolves: game.wolves.map(w => ({ x: Math.round(w.x), y: Math.round(w.y), state: w.state, hp: w.hp })),
         snakes: game.snakes.map(w => ({ x: Math.round(w.x), y: Math.round(w.y), state: w.state, hp: w.hp })),

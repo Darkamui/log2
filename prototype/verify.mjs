@@ -4,11 +4,12 @@
 // and fails on console errors or broken gameplay invariants.
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const url = arg('--url', 'http://127.0.0.1:8765/prototype/');
-const out = resolve(arg('--out', '../.build/prototype/verify'));
+const out = resolve(arg('--out', resolve(dirname(fileURLToPath(import.meta.url)), '../.build/prototype/verify')));
 const channel = arg('--channel', 'msedge');
 mkdirSync(out, { recursive: true });
 
@@ -17,7 +18,7 @@ const page = await browser.newPage({ viewport: { width: 1500, height: 720 }, dev
 const errors = [];
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`); });
 page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
-await page.goto(`${url}?start=free`);
+await page.goto(`${url}?dev=1&start=free`);
 await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
 const G = (fn, ...a) => page.evaluate(fn, ...a);
 await G(() => { __game.pause(true); __game.reset(); });

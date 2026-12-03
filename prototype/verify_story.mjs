@@ -18,7 +18,7 @@ const page = await browser.newPage({ viewport: { width: 1500, height: 720 }, dev
 const errors = [];
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`); });
 page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
-await page.goto(url);
+await page.goto(`${url}?dev=1`);
 await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
 const G = (fn, a) => page.evaluate(fn, a);
 const checks = [];

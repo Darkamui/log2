@@ -92,3 +92,15 @@ Evidence index: `docs/PHASE_1B_REPORT.md`, `docs/GATE_1B_REPRODUCIBILITY.md`. No
 | D052 | Executed | Five connected maps (Z2A6, Z2A7, Z2A1, Z2A20, Z2A21) with three story scenes. Exits and story parts beyond them show a notice. The start menu is proposed; the game has one continuous story. |
 | D053 | Proposed | In the remaster view, text keeps ROM pixels while boxes and portraits use MMPX 4x. MMPX changed the shape of small letters (t read as l). |
 | D054 | Executed, owner to judge | Parity rule for scenes: run the same inputs in mGBA and the prototype and compare every frame. Goku scene: 1,850 frames, 1,645 exact, none over 24 px apart from one animated tile. Accepted differences are listed in `docs/DIALOGUE_AND_SCENES.md`. Unknown: one late Chi-Chi turn, not copied. Emulator starting points are rebuilt by `tools/make_scene_states.py`. |
+
+## Track D, 2026-12-02
+
+| ID | Status | Decision / evidence |
+|---|---|---|
+| D055 | Owner decision | "Polish it": same scenes and texts as the game, but the presentation may differ, "a modern best version of the game" without remaking major assets; life bars may be redesigned. The frame-match rule D054 now covers the classic mode (`?dev=1`) only. Also replaces D053 (ROM pixel text) in the modern view. |
+| D056 | Executed, owner to judge | Orthographic 45° camera with corrected height: flat ground and standing art both keep their drawn shape (99.97% or more of pixels equal on all five maps). Rejected: the perspective diorama of D033 and its relief, depth blur and building exceptions, because they squashed houses that are already drawn at an angle. |
+| D057 | Owner picks ("go with your picks") | Outdoor maps and 5 portraits = C (local FLUX.2-klein repaint of still pictures); rooms, sprites, doors and objects = A (smoothing, plain code); Z2A20 carpet = MMPX. The portraits start from way B lines. Rejected: B used directly (scribbles on wood, damaged face in motion); C on the full room (missed the outline limit). C never touches animation frames. |
+| D058 | Executed | A place where C is blurrier than A falls back to A (`blurrier` in `tools/ai/repaint.py`). Limits were set before results; 14/14 C and 821/821 A files are inside; the final set is identical on two runs. |
+| D059 | Executed | New dependency: `@fontsource-variable/nunito` 5.3.0 (OFL-1.1, exact, locked, served locally). New model file: RealESRGAN_x4plus_anime_6B (BSD-3-Clause), hash in `tools/ai/weights.sha256`. |
+| D060 | Executed | Server fix: HTTP/1.1 keep-alive and a longer queue in `tools/serve_prototype.py`. About 1,700 file requests overflowed the old queue of 5, which caused random page-load failures and probably the owner's "Assets missing" error (inferred). 12 of 12 loads are fine now. |
+| D061 | Proposed, approval required | Track D complete and verified (`docs/MODERN_VIEW.md`); bundle `reviews/prototype-d/`. The modern look is not approved until the owner says so. Suggested next: sound. |
