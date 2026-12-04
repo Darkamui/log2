@@ -1,4 +1,8 @@
+import hashlib
+import io
 import sys
+import tarfile
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -45,6 +49,19 @@ class FilterSprites(unittest.TestCase):
         self.assertTrue((end[solid] == big[solid]).all())
         self.assertTrue(0 < end[29 * F.K, 10 * F.K, 3] <= round(255 * F.SHADOW))
         self.assertIs(F.finish(big, np.zeros_like(disc)), big)
+
+    def test_only_the_checked_archive_is_unpacked(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "p.tgz"
+            with tarfile.open(archive, "w:gz") as t:
+                info = tarfile.TarInfo("package/lib.js")
+                info.size = 2
+                t.addfile(info, io.BytesIO(b"ok"))
+            good = hashlib.sha256(archive.read_bytes()).hexdigest()
+            self.assertEqual((F.unpack(archive, f"{d}/a", good) / "lib.js").read_bytes(), b"ok")
+            with self.assertRaises(SystemExit):
+                F.unpack(archive, f"{d}/b", "0" * 64)
+            self.assertFalse((Path(d) / "b").exists())
 
 
 if __name__ == "__main__":
