@@ -123,3 +123,9 @@ Evidence index: `docs/PHASE_1B_REPORT.md`, `docs/GATE_1B_REPRODUCIBILITY.md`. No
 | D068 | Executed, owner to judge | Way V: characters, props and items are traced as smooth shapes at 8x from their own pixels (`tools/enhance_art.py`, plain code, no model, same method for every frame). 879 of 880 files are inside the limits; the other uses A. A thin dark rim is added around characters when drawn. Rejected: repainting frames with an image model (project rule). |
 | D069 | Executed, owner to judge | Outdoor view height 224 instead of 160 game pixels (rooms stay at 160). |
 | D070 | Executed | The player has the game's wall body (16 x 8 pixels). Rocks block, break after the ROM's hit count and drop what their ROM script says. Item table `0x086ADE24` (50 x 56 bytes) read by `tools/extract_items.py`. Inferred: rocks return when you re-enter a map; the level gate is tested at each hit. Ours: sliding round corners by up to 5 pixels. |
+
+## Trial: redrawn sheet, 2026-12-03
+
+| ID | Status | Decision / evidence |
+|---|---|---|
+| D071 | Owner's trial, owner to judge | The owner made an AI redraw of the ripped Future Gohan sheet and asked to try it in the opening. This is an exception to "no independent animation frames from image models", for game sprite 54 only. `tools/import_sheet.py` cuts it up: all 88 drawn frames of sprite 54 were found on the original sheet by exact outline; outline overlap with the game frames is 0.857 on average, 0.715 at worst (lying down). Input hashes: original `62cb279c…`, redrawn `cb2536e9…`. Known faults: rows differ in size (4% to 13% too tall, evened out), clothes mark on the back is gone, walking legs move less. `--restore` goes back. `build_story_art.py` overwrites the trial when it builds s054; run the import again after it. |
