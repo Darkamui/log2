@@ -374,6 +374,7 @@ export class Game {
   stepDrops() {
     const p = this.player;
     for (const d of this.drops) {
+      if (d.placed) continue;                        // taken with A, see world.js
       if (++d.age <= HOP) { d.x += d.to; d.y += 6 / HOP; continue; }
       if (p.x + BODY.w > d.x && p.x < d.x + 16 && p.y + BODY.h > d.y - 2 && p.y < d.y + 10) {
         d.taken = true;

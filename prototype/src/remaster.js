@@ -188,6 +188,28 @@ class Particles {
   }
 }
 
+// The glow round someone who powers up or flies: flames that climb and flicker.
+const AURA = {
+  ...OVERLAID, blending: THREE.AdditiveBlending,
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform vec3 uColor; uniform float uTime, uPower; varying vec2 vUv;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    void main() {
+      float x = (vUv.x - 0.5) * 2.0, y = vUv.y;
+      float n = noise(vec2(x * 3.0, y * 3.5 - uTime * 4.0)) * 0.65 + noise(vec2(x * 7.0, y * 7.0 - uTime * 7.0)) * 0.35;
+      float wide = 0.80 * pow(smoothstep(-0.02, 0.30, y), 0.6) * pow(max(0.0, 1.0 - y), 0.55) + 0.02;
+      float d = abs(x) / wide + (n - 0.5) * 0.9 * (0.35 + y);
+      float body = smoothstep(1.08, 0.55, d), edge = body * smoothstep(0.35, 0.95, d);
+      float a = (0.26 * body + 0.85 * edge) * uPower * (0.86 + 0.14 * sin(uTime * 38.0)) * smoothstep(0.0, 0.06, y);
+      gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.35 * edge * n) * a, a);
+    }`,
+};
+
 export class RemasterRenderer {
   constructor(canvas, A) {
     this.A = A;
@@ -554,6 +576,29 @@ export class RemasterRenderer {
     return m;
   }
 
+  drawAura(m, e, f, ticks) {
+    const to = e.aura?.power ?? 0;
+    if (!m.aura && !to) return;
+    if (!m.aura) {
+      const material = new THREE.ShaderMaterial({ ...AURA, uniforms: { uColor: { value: new THREE.Color() }, uTime: { value: 0 }, uPower: { value: 0 } } });
+      m.aura = new THREE.Mesh(this.spriteGeo, material);
+      this.scene.add(m.aura);
+    }
+    const u = m.aura.material.uniforms, { position: at } = m.mesh;
+    if (to) u.uColor.value.set(e.aura.color);
+    u.uTime.value = this.time / 60;
+    u.uPower.value += (to - u.uPower.value) * Math.min(1, ticks * 0.12);
+    m.aura.visible = m.mesh.visible && u.uPower.value > 0.02;
+    if (!m.aura.visible) return;
+    m.aura.position.set(at.x, at.y, at.z + 5);
+    m.aura.scale.set(f.w + 30, f.h + 34, 1);
+    m.aura.renderOrder = m.mesh.renderOrder - 0.0001;
+    if (ticks && Math.random() < ticks * 0.35) {
+      const c = u.uColor.value;
+      this.sparks.emit(at.x + (Math.random() - 0.5) * 24, at.y + 2, at.z, (Math.random() - 0.5) * 0.15, 0.7 + Math.random() * 0.6, 0, 26, c.r, c.g, c.b);
+    }
+  }
+
   resize(w, h) {
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
@@ -755,6 +800,7 @@ export class RemasterRenderer {
       m.blob.position.set(gap ? ex + f.x + f.w / 2 : ex + 8, 0, ey + (gap ? 0 : 6));
       m.blob.scale.set(big, 1, e.kind === 'wolf' ? 10 : big * 0.44);
       m.blob.material.opacity = 0.32 * a;
+      this.drawAura(m, e, f, ticks);
       if (e.state === 'walk' || e.state === 'approach') {
         if ((m.dustTick += ticks) >= 10 && !(m.dustTick = 0)) this.dust.emit(ex + 8, 1, ey + 7, (Math.random() - 0.5) * 0.2, 0.08, (Math.random() - 0.5) * 0.15, 30, 0.7, 0.64, 0.54);
       }
@@ -773,7 +819,11 @@ export class RemasterRenderer {
       m.blob.scale.set(12, 1, 5);
       m.blob.material.opacity = 0.3;
     }
-    for (const m of this.meshes.values()) if (!seen.has(m)) m.mesh.visible = m.blob.visible = false;
+    for (const m of this.meshes.values()) {
+      if (seen.has(m)) continue;
+      m.mesh.visible = m.blob.visible = false;
+      if (m.aura) m.aura.visible = false;
+    }
 
     // Ki charge glow during the pose, then orb lights travelling with projectiles.
     const charging = p.state === 'ki';

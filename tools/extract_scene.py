@@ -33,7 +33,7 @@ ACTIVATION = {0x0800D765: "touch_once", 0x0800D8EB: "step_in", 0x0800D839: "pres
               0x0800D87F: "press_a_up", 0x0800D883: "press_a_down", 0x0800D88F: "press_a_left", 0x0800D889: "press_a_right",
               0x0801087B: "hold_up_once", 0x0801087F: "hold_down_once", 0x08010885: "hold_left_once",
               0x0801088B: "hold_right_once", 0x0800D8AF: "inside"}
-CONDITION = {1: "set", 2: "not_set", 3: "set_then_cleared"}
+CONDITION = {0: "event", 1: "set", 2: "not_set", 3: "set_then_cleared"}
 OPCODES = ROOT / "third_party/gate1a-alfe/Legacy/OpCodes.csv"
 BINOPS = {4: "and", 5: "not", 6: "neg", 7: "add", 8: "sub", 9: "mul", 10: "div",
           11: "eq", 12: "ne", 13: "gt", 14: "ge", 15: "lt", 16: "le"}
@@ -411,8 +411,8 @@ def scene(rom: Rom, zone: int, area: int, names) -> dict:
     d["objects"] = []
     for k in range(no):
         r = rom.u32(op + k * 4)
-        ob = {"rom": hex(r), "bytes": rom.b[r - BASE:r - BASE + 24].hex(), "item_id": rom.u32(r + 4),
-              "pos": [rom.s16(r + 8), rom.s16(r + 10)]}
+        ob = {"rom": hex(r), "condition": condition(rom, rom.u32(r), names), "item_id": rom.u32(r + 4),
+              "pos": [rom.s16(r + 8), rom.s16(r + 12)], "handler": hex(rom.u32(r + 16))}
         dlg = maybe_dialog(rom, rom.u32(r + 0x14), names)
         if dlg:
             ob["dialog"] = dlg

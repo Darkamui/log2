@@ -115,6 +115,11 @@ export class World {
       else if (moves) this.game.addCharacter(s.sprite, x, y, { animal: true, flies: s.sprite === 25, plan });
       else this.game.addCharacter(s.sprite, x, y, { ghost: true, plan });
     }
+    // Items that lie about: taken with A (the game says so itself). One record stands at 0,0; nobody can get there.
+    for (const o of cutscene ? [] : M.scene.objects ?? []) {
+      const [x, y] = o.pos;
+      if ((x || y) && this.test(o.condition)) this.game.drops.push({ kind: 'item', id: o.rom, item: o.item_id, x, y, age: 99, placed: o });
+    }
     const defs = [...M.scene.triggers, ...(M.scene.variant_maps[M.scene.variant]?.doors ?? [])];
     this.triggers = defs.map(def => ({ def, enabled: false, fired: false, inside: false }));
     if (!cutscene) this.music = M.scene.music ? runNow(M.scene.music, this.host) : M.scene.music_id;
@@ -221,6 +226,8 @@ export class World {
     const [vx, vy] = DIR_VEC[p.facing], x = p.x + vx * 12, y = p.y - 8 + vy * 12;   // reach is inferred
     const npc = g.npcs.find(n => n.dialog && Math.abs(n.x - x) < 16 && Math.abs(n.y - 8 - y) < 16);
     if (npc) return { npc };
+    const item = g.drops.find(d => d.placed && Math.abs(d.x - x) < 16 && Math.abs(d.y + 4 - y) < 16);
+    if (item) return { item };
     const trigger = this.triggers.find(({ def, enabled }) => enabled && inside(def.rect, p)
       && (def.activation === 'press_a' || PRESS_FACING[def.activation] === p.facing));
     return trigger ? { trigger } : null;
@@ -228,15 +235,25 @@ export class World {
 
   // Returns a job or null (then A attacks).
   interact() {
-    const { npc, trigger } = this.target() ?? {}, p = this.game.player;
+    const { npc, item, trigger } = this.target() ?? {}, p = this.game.player;
     if (npc) {
       npc.facing = p.facing ^ 1;
       this.scene = { cinematic: false, npc };
       return this.play(npc.dialog, { x: p.x - npc.x, y: p.y - npc.y }, npc);
     }
+    if (item) return this.take(item);
     if (!trigger) return null;
     if (trigger.def.type === 'save') return this.savePoint();
     return this.fire(trigger);
+  }
+
+  // The thing goes into the bag, its own lines follow (they set the flag that keeps it away).
+  take(item) {
+    const g = this.game;
+    g.drops = g.drops.filter(d => d !== item);
+    if (item.item) this.store(item.item);
+    this.scene = { cinematic: false, npc: null };
+    return item.placed.dialog ? this.play(item.placed.dialog, { x: -1, y: -1 }) : null;
   }
 
   // Small prompt for the modern view: {x, y, label} in map pixels.
@@ -245,6 +262,7 @@ export class World {
     const t = this.target();
     if (!t) return null;
     if (t.npc) return { x: t.npc.x + 8, y: t.npc.y - 24, label: 'Talk' };
+    if (t.item) return { x: t.item.x + 8, y: t.item.y - 10, label: 'Take' };
     const p = this.game.player;
     return { x: p.x + 8, y: p.y - 34, label: t.trigger.def.type === 'save' ? 'Save' : 'Look' };
   }
@@ -507,12 +525,12 @@ export class World {
 
   // Walk, turn and gesture all cost one frame more than the movement itself (observed against mGBA).
   // 4 frames x 16, then idle; the script waits (observed).
-  *gesture(e, group) {
+  *gesture(e, group, ticks = [16, 16, 16, 16]) {
     if (!e) return;
     e.scripted = true;
     e.anim.done = true;
-    e.anim.set(group, [16, 16, 16, 16], false);
-    for (let i = 0; i < 64; i++) { yield; e.anim.step(); }
+    e.anim.set(group, ticks, false);
+    for (let i = ticks.reduce((n, t) => n + t, 0); i > 0; i--) { yield; e.anim.step(); }
     this.game.rest(e);
     yield;
   }

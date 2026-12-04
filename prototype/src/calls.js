@@ -7,6 +7,7 @@ import { gainExp, setLevel } from './rules.js';
 
 export const FADE = { out: 64, in: 16 };                       // map changes by script (decompiled)
 const SHOT = 1966 / 65536;                                     // px per frame per unit of shot speed (decompiled)
+const FLY = 512 / 256;                                          // px per frame (decompiled)
 const TOUCH_WAIT = 64;                                         // ours
 
 export function call(w, n, a) {
@@ -33,7 +34,7 @@ export function call(w, n, a) {
     case 18: return +(g.rng() * 100 < a[0]);                    // presumed
     case 19: return +w.flags.has(a[0]);
     case 20: return +!w.flags.has(a[0]);
-    case 21: return (w.bag[a[0]] ?? 0) + g.drops.filter(d => d.item === a[0]).length;
+    case 21: return (w.bag[a[0]] ?? 0) + g.drops.filter(d => !d.placed && d.item === a[0]).length;
     case 22: return s.level(a[0]);
     case 23: return +!!(s.party[a[0]]?.flags & (4 << a[1]));
     case 88: return 0;
@@ -106,15 +107,15 @@ export function call(w, n, a) {
     }
     case 52: case 104: w.remove(e); return undefined;
     case 53: return act(w.moveTo(e, a[1], a[2], 1));
-    case 54: return act(w.moveTo(e, a[1], a[2], 2));                    // flight speed is a placeholder
+    case 54: return act(fly(w, e, a[1], a[2]));
     case 144: return act(w.moveTo(e, a[1] >> 16, a[1] << 16 >> 16, 1));
     case 136: return act(w.moveTo(e, a[1], a[2], Math.max(0.25, Math.abs(a[3]) / 256 || 1)));
     case 89: { const o = w.entity(a[1]); return act(o ? w.moveTo(e, o.x + a[2], o.y + a[3], 1) : w.wait(0)); }
     case 55: return act(w.face(e, a[1]));
     case 56: return act(turnTo(e, w.entity(a[1])));                     // decompiled: 0x0800DF98
-    case 57: return act(w.gesture(e, a[1]));
-    case 121: pose(e, a[1], [16, 16, 16, 16], false); return undefined;
-    case 140: pose(e, a[1], [60000], true); return undefined;
+    case 57: return act(gesture(w, e, a[1]));
+    case 121: pose(e, PICTURES[a[1]] ?? a[1], [16, 16, 16, 16], false); return undefined;
+    case 140: pose(e, PICTURES[a[1]] ?? a[1], [60000], true); return undefined;
     case 58: return act(w.wait(a[1]));
     case 60: return act(touched(w, e));
     case 62: if (e) { e.x = a[1]; e.y = a[2]; } return undefined;
@@ -153,6 +154,40 @@ function* touched(w, e) {
     if (Math.abs(e.x - p.x) < 12 && Math.abs(e.y - p.y) < 10) return;
     yield;
   }
+}
+
+// The number in a script is a state of the character; some states show the pictures of another group (decompiled from
+// the table of player states; that everyone else uses the same numbers is inferred).
+const PICTURES = { 23: 9, 24: 9, 25: 10, 26: 19, 27: 19, 28: 19, 29: 2, 30: 18, 31: 2, 33: 3, 44: 5 };
+const TICKS = { 2: [8, 8, 8, 8], 6: [4, 4, 4, 4], 7: [4, 4, 4, 4], 8: [4, 4, 4, 4], 10: [4, 4, 4, 4], 26: [24, 24, 24, 24], 28: [2, 2, 2, 2] };
+// Going Super Saiyan: two frames of effort, then hair and eyes flicker. 23 fails and goes back again.
+const CHANGE = { 9: 160, 23: 256, 24: 184 };
+
+function* gesture(w, e, state) {
+  if (!e) return;
+  if (!CHANGE[state]) { yield* w.gesture(e, PICTURES[state] ?? state, TICKS[state]); return; }
+  pose(e, 9, [60000], true);
+  for (let t = 1; t < CHANGE[state]; t++) {
+    const back = state === 23 && t > 224;
+    e.anim.frame = back ? (256 - t) >> 4 : t < 32 ? t >> 4 : 2 + (t >> 4 & 1);
+    e.aura = back ? null : { color: GOLD, power: Math.min(1, t / 40) };
+    yield;
+  }
+  e.aura = null;
+  w.game.rest(e);
+  yield;
+}
+
+const GOLD = '#ffd24a', KI = '#a8d8ff';
+
+// A glow while someone flies (ours; the game draws none).
+function* fly(w, e, x, y) {
+  if (!e) return;
+  const sprite = e === w.game.player ? w.state.display().sprite : e.sprite;
+  const gold = sprite === 54 || w.A.tables.display.some(d => d.sprite === sprite && d.flags & 1);
+  e.aura = { color: gold ? GOLD : KI, power: 1 };
+  yield* w.moveTo(e, x, y, FLY);
+  e.aura = null;
 }
 
 function* turnTo(e, to) { if (e && to) face(e, to); }
